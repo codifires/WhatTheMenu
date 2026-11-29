@@ -9,7 +9,7 @@
  * 3. Simultaneous Concurrent Orders & Race Condition Token Allocation
  * 4. Table Identification in QR URL and Order Persistence
  * 5. Owner Subscription Fair Rollover & Renewal (Preserving remaining days)
- * 6. Email Dispatch Simulation (Reset Password & Device Logout OTP)
+ * 6. Email Dispatch Simulation (Reset Password & Notifications)
  * 7. End-to-End Cash Payment Settlement to Permanent OrderRevenue Ledger
  * ============================================================================
  */

@@ -79,9 +79,8 @@ Mobile PWA / Tablet          Desktop Browser
                      ▼
   ┌────────────────────────────────────────┐
   │          /api/auth/login               │  Identical credential validation &
-  │          /api/auth/verify-login-otp    │  device limit checks across all
-  │          /api/owner/orders             │  form factors.
-  │          /api/owner/menu               │
+  │          /api/owner/orders             │  multi-device session tracking
+  │          /api/owner/menu               │  across all form factors.
   └──────────────────┬─────────────────────┘
                      │
                      ▼
@@ -308,60 +307,30 @@ useEffect(() => {
 
 ## 6. Device Registration & Plan-Based Session Enforcement
 
-WhatTheMenu monetizes multi-device access through subscription tiers:
-- **Starter Plan (₹299/mo):** 1 concurrent device (e.g. Owner phone or counter PC)
-- **Pro Plan (₹499/mo):** 2 concurrent devices (e.g. Counter PC + Kitchen tablet)
-- **Pro Plus Plan (₹899/mo):** 3 concurrent devices (e.g. Counter PC + Kitchen tablet + Owner mobile)
+## 6. Multi-Device Management & Session Architecture
+
+WhatTheMenu supports seamless multi-device access across all subscription tiers:
+- Counter POS / Desktop
+- Kitchen Display System (KDS) Tablet
+- Owner Mobile / Manager Phone
 
 ### 6.1 Device Registration Flow
 
 ```
-1. Owner opens PWA on mobile device
+1. Owner opens PWA on mobile device or desktop
 2. Submits login credentials (email + password)
 3. Backend parses User-Agent:
    - Example: "Chrome on Android (PWA)" or "Safari on iPhone"
-4. Evaluates active_sessions.length vs plan limit:
-   ├── IF under limit:
-   │   Generates JWT, pushes { token, device_info, last_active } to active_sessions[]
-   │   Returns 200 OK + JWT
-   │
-   └── IF limit reached:
-       Returns 403 Forbidden { errorType: 'DEVICE_LIMIT_REACHED', sessions, limit }
+4. Cleans up stale sessions older than 7 days
+5. Generates JWT, pushes { token, device_info, last_active } to active_sessions[]
+6. Returns 200 OK + JWT and user object
 ```
 
-### 6.2 Mobile Device Conflict Resolution (OTP Modal)
+### 6.2 Session Revocation & Logout
 
-When an owner opens the app on a new device while their limit is reached:
-
-```
-┌────────────────────────────────────────────────────────┐
-│            🔒 Device Limit Reached (2/2)               │
-├────────────────────────────────────────────────────────┤
-│ You have reached the maximum allowed devices for your  │
-│ Pro Plan. Select device(s) to log out:                 │
-│                                                        │
-│  [✓] Chrome on Windows (Active 5m ago)                 │
-│  [ ] Chrome on Android Tablet (Active 2d ago)          │
-│                                                        │
-│  [ Send Verification OTP to cafe@gmail.com ]           │
-└────────────────────────────────────────────────────────┘
-                           │
-                           ▼
-┌────────────────────────────────────────────────────────┐
-│             📧 Enter 6-Digit Verification Code         │
-├────────────────────────────────────────────────────────┤
-│ A security code has been sent to your email.           │
-│                                                        │
-│       [ 8 ] [ 4 ] [ 1 ] [ 9 ] [ 2 ] [ 0 ]              │
-│                                                        │
-│              [ Verify & Log In Device ]                │
-└────────────────────────────────────────────────────────┘
-```
-
-1. Server generates a cryptographically secure OTP (`crypto.randomInt`).
-2. Server stores target session IDs in `pending_logout_sessions`.
-3. Upon OTP verification, targeted sessions are pruned, and the new mobile device is registered.
-4. Old devices are revoked on their next API call via the `protect` middleware.
+- **Single Device Logout:** Calling `POST /api/auth/logout` revokes only the caller's session token from `active_sessions[]`, leaving other active devices uninterrupted.
+- **Immediate Invalidation:** The `protect` middleware checks that incoming tokens exist in `active_sessions[]`; revoked tokens receive `401 Unauthorized`.
+- **Password Reset:** Changing the account password clears all active sessions across all devices for security.
 
 ---
 

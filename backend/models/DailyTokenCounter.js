@@ -32,45 +32,60 @@ dailyTokenCounterSchema.statics.getNextToken = async function (cafeId) {
   const Order = mongoose.model('Order');
   const now = new Date();
   const dateStr = getBusinessDateString(now);
+  const maxRetries = 3;
 
-  // Atomic increment with upsert
-  const counter = await this.findOneAndUpdate(
-    { cafe_id: cafeId, date: dateStr },
-    { $inc: { seq: 1 } },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
-  );
-
-  // If counter was just inserted (seq === 1), check if existing orders today had higher token numbers
-  // This smoothly handles server restarts or preexisting orders created before this counter
-  if (counter.seq === 1) {
-    const startOfDay = getStartOfBusinessDay(now);
-
-    const existingOrders = await Order.find({
-      cafe_id: cafeId,
-      created_at: { $gte: startOfDay },
-      token_number: { $regex: /^#\d+$/ }
-    }).select('token_number').lean();
-
-    let maxExisting = 0;
-    for (const o of existingOrders) {
-      const num = parseInt(o.token_number.replace('#', ''), 10);
-      if (!isNaN(num) && num > maxExisting) {
-        maxExisting = num;
-      }
-    }
-
-    if (maxExisting > 1) {
-      // Adjust counter to maxExisting
-      const updated = await this.findOneAndUpdate(
-        { cafe_id: cafeId, date: dateStr, seq: { $lte: maxExisting } },
-        { $set: { seq: maxExisting } },
-        { new: true }
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      // Atomic increment with upsert
+      const counter = await this.findOneAndUpdate(
+        { cafe_id: cafeId, date: dateStr },
+        { $inc: { seq: 1 } },
+        { upsert: true, new: true, setDefaultsOnInsert: true }
       );
-      return `#${updated ? updated.seq : maxExisting}`;
+
+      // If counter was just inserted (seq === 1), check if existing orders today had higher token numbers
+      // This smoothly handles server restarts or preexisting orders created before this counter
+      if (counter.seq === 1) {
+        const startOfDay = getStartOfBusinessDay(now);
+
+        const existingOrders = await Order.find({
+          cafe_id: cafeId,
+          created_at: { $gte: startOfDay },
+          token_number: { $regex: /^#\d+$/ }
+        }).select('token_number').lean();
+
+        let maxExisting = 0;
+        for (const o of existingOrders) {
+          const num = parseInt(o.token_number.replace('#', ''), 10);
+          if (!isNaN(num) && num > maxExisting) {
+            maxExisting = num;
+          }
+        }
+
+        if (maxExisting > 1) {
+          // Adjust counter to maxExisting
+          const updated = await this.findOneAndUpdate(
+            { cafe_id: cafeId, date: dateStr, seq: { $lte: maxExisting } },
+            { $set: { seq: maxExisting } },
+            { new: true }
+          );
+          return `#${updated ? updated.seq : maxExisting}`;
+        }
+      }
+
+      return `#${counter.seq}`;
+    } catch (err) {
+      // Catch MongoDB Duplicate Key Error on concurrent upsert collision (E11000)
+      const isDuplicateKey = err.code === 11000 || err.codeName === 'DuplicateKey' || (err.message && err.message.includes('E11000'));
+      if (isDuplicateKey && attempt < maxRetries) {
+        // Concurrency collision on upsert creation: another worker created the counter document in this millisecond.
+        // Wait briefly (exponential backoff: 25ms, 50ms) and retry in-place increment on the newly existing document.
+        await new Promise((resolve) => setTimeout(resolve, attempt * 25));
+        continue;
+      }
+      throw err;
     }
   }
-
-  return `#${counter.seq}`;
 };
 
 module.exports = mongoose.model('DailyTokenCounter', dailyTokenCounterSchema);

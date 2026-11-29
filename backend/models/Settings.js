@@ -108,7 +108,7 @@ const settingsSchema = new mongoose.Schema({
       'Unlimited Menu Items',
       'Razorpay Automated Gateway',
       'Dedicated Priority Support',
-      'Multi-Device Management (3 Devices)',
+      'Multi-Device Real-time Sync',
       'Custom Branding & All Themes'
     ]
   }

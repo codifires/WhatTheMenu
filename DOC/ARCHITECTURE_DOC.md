@@ -198,7 +198,7 @@ Response
 
 | Controller | Responsibility |
 |------------|----------------|
-| `authController.js` | Register, login, OTP verification, logout, password reset, device session management |
+| `authController.js` | Register, login, logout, password reset, multi-device session management |
 | `ownerController.js` | Dashboard, menu CRUD, order management, QR code, settings, subscription |
 | `adminController.js` | Café management, subscriptions, revenue, system logs, media, platform settings |
 | `customerController.js` | Public menu fetch, order placement, order tracking |
@@ -261,7 +261,7 @@ frontend/src/
 - **Unified Single Codebase:** Desktop web and mobile PWA run off the exact same React 19 frontend and Node.js backend — no separate mobile backend required.
 - **Responsive Adaptations:** Desktop 256px sidebar switches to Thumb-Zone Bottom Navigation for touch devices, with safe-area notch insets.
 - **Kitchen Mode Features:** HTML5 Screen Wake Lock API (`navigator.wakeLock`) prevents screen dimming during kitchen shifts. Instant hardware audio synthesizer alert tones without external audio file loading overhead.
-- **Detailed Specification:** See [MOBILE_APP_DOC.md](./MOBILE_APP_DOC.md) for full mobile navigation, offline reconciliation, device limitations, and PWA installation strategies.
+- **Detailed Specification:** See [MOBILE_APP_DOC.md](./MOBILE_APP_DOC.md) for full mobile navigation, offline reconciliation, multi-device sync, and PWA installation strategies.
 
 ---
 
@@ -450,7 +450,6 @@ Razorpay signature verified using HMAC-SHA256 with `RAZORPAY_WEBHOOK_SECRET`.
 |-------|---------|---------|
 | Welcome / Set Password | Owner registration | `welcomeTemplate` |
 | Subscription Expiry Warning | Cron job (3 days before) | `subscriptionExpiryTemplate` |
-| Device Logout OTP | Login when device limit reached | `deviceLogoutOtpTemplate` |
 | Password Reset | Forgot password flow | Plain text |
 
 ### Configuration Code (`backend/utils/sendEmail.js`)
@@ -517,15 +516,13 @@ Periodic:
 - Every protected request must include `Authorization: Bearer <token>` header
 - Backend verifies token signature + checks user exists in DB
 
-### Device Session Management
+### Multi-Device Session Management
 
 - Owner active sessions tracked in `Cafe.active_sessions[]`
-- Session limit enforced by subscription plan:
-  - Starter: 1 device
-  - Pro: 2 devices
-  - Pro Plus: 3 devices
-- On limit exceeded: OTP sent to owner's email → owner selects which session to remove
+- Multi-device concurrent login supported across all subscription plans
+- Calling device session removed on `POST /api/auth/logout` without affecting other devices
 - Session validity re-checked on **every** authenticated request in `auth.js`
+- Near-instantaneous revocation across API and WebSocket upon logout or password reset
 
 ### Rate Limiting
 

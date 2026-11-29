@@ -288,7 +288,7 @@ io.use(async (socket, next) => {
       if (cafe.is_active === false) {
         return next(new Error('Authentication failed: Account has been suspended'));
       }
-      // Check session validity against active_sessions (revocation on logout / reset / device limit)
+      // Check session validity against active_sessions (revocation on logout / reset / admin suspension)
       if (cafe.active_sessions && !cafe.active_sessions.some(s => s.token === token)) {
         return next(new Error('Authentication failed: Session has been revoked or logged out'));
       }

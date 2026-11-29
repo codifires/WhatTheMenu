@@ -9,7 +9,7 @@
 1. [Security Overview](#1-security-overview)
 2. [Authentication Security](#2-authentication-security)
 3. [Authorization & Role-Based Access Control](#3-authorization--role-based-access-control)
-4. [Device Session Management](#4-device-session-management)
+4. [Active Session Management & Revocation](#4-active-session-management--revocation)
 5. [Password Security](#5-password-security)
 6. [JWT Token Security](#6-jwt-token-security)
 7. [OTP Security](#7-otp-security)
@@ -34,7 +34,7 @@ WhatTheMenu is a multi-tenant SaaS platform with three distinct user types. Secu
 | Transport | HTTPS (TLS) | All data in transit |
 | Authentication | JWT + bcrypt | Identity verification |
 | Authorization | Role-based middleware | Route-level access control |
-| Session | `active_sessions[]` in DB | Device limit enforcement |
+| Session | `active_sessions[]` in DB | Immediate token revocation on logout/reset |
 | Rate Limiting | express-rate-limit | Brute force & DoS protection |
 | Webhook | HMAC-SHA256 | Razorpay event authenticity |
 | Input | express-validator | SQL/NoSQL injection, XSS |
@@ -66,7 +66,7 @@ WhatTheMenu is a multi-tenant SaaS platform with three distinct user types. Secu
 
 Sessions are invalidated when:
 - Explicit logout (`POST /api/auth/logout`)
-- OTP-verified device logout
+- Password reset (`POST /api/auth/set-password/:token`)
 - Admin suspends the café account
 - Token removed from `active_sessions[]` for any reason
 
@@ -127,7 +127,7 @@ Owners **cannot** query other cafés' data — this is enforced at the query lev
 
 ---
 
-## 4. Device Session Management
+## 4. Active Session Management & Revocation
 
 ### How Sessions Are Tracked
 
@@ -136,34 +136,37 @@ Each owner's `Cafe` document contains `active_sessions[]` — an array of:
 ```json
 {
   "token": "eyJhbGci...",
-  "device_info": "Chrome 120 on Windows 11",
+  "device_info": "Chrome on Windows",
   "last_active": "2026-10-18T08:30:00Z"
 }
 ```
 
-### Session Limit Enforcement (Per Request)
+Café owners can log in simultaneously across multiple devices (desktops, kitchen tablets, mobile phones) without plan-based caps.
+
+### Session Validity Enforcement (Per Request)
 
 ```js
 // In protect() middleware, for every authenticated owner request:
 const isValid = req.user.active_sessions.some(s => s.token === token);
 if (!isValid) {
   return res.status(401).json({
-    message: 'Device limit reached. You have been logged out.'
+    message: 'Session has expired or has been logged out. Please sign in again.'
   });
 }
 ```
 
 This means:
-- A removed session token becomes **immediately invalid** — no grace period
+- A logged-out session token becomes **immediately invalid** across API routes and Socket.IO connections
 - Even if someone has the JWT, if it's not in `active_sessions[]`, access is denied
 - This provides **near-real-time session revocation** without server-side token blacklisting
+- Logging out from one device revokes only that device's session, leaving other devices uninterrupted
 
 ### Session Staleness & Cleanup
 
 - `last_active` refreshed at most once every 10 minutes (throttled)
-- Admin can clear all sessions by suspending/activating a café
-- Old sessions can be pruned by the owner via OTP logout flow
-- Expired subscriptions may trigger session management warnings
+- Sessions older than 7 days are automatically pruned during owner login
+- Admin can clear all sessions by suspending a café
+- Password reset immediately clears all active sessions
 
 ---
 
@@ -234,39 +237,21 @@ If verification fails (wrong secret, expired, tampered) → 401 Unauthorized.
 
 ---
 
-## 7. OTP Security
+## 7. Password Reset & Verification Security
 
-### Generation (Cryptographically Secure)
-
-```js
-// 6-digit cryptographically secure OTP
-const otp = crypto.randomInt(100000, 1000000).toString();
-```
-
-> **Hardened:** `crypto.randomInt` utilizes Node.js's underlying CSPRNG (`crypto.randomBytes`), eliminating predictability vulnerabilities associated with `Math.random()`.
-
-### Storage & Expiry
+### Token Generation (Cryptographically Secure)
 
 ```js
-user.login_otp = otp;
-user.login_otp_expire = Date.now() + 10 * 60 * 1000; // 10 minutes
-user.login_otp_attempts = 0; // Reset failed attempts counter
+// Cryptographically secure token generated using crypto.randomBytes
+const resetToken = crypto.randomBytes(20).toString('hex');
 ```
 
-### Verification & Attempt Limiting
+Tokens are hashed via SHA-256 before storing in the database (`resetPasswordToken`) with a 10-minute expiry window (`resetPasswordExpire`).
 
-To prevent automated guessing and brute-force attacks within the 10-minute expiry window, strict attempt limiting is enforced:
+### Email Transmission
 
-1. **Max 5 attempts allowed** per generated OTP.
-2. If `login_otp_attempts >= 5`: The OTP is immediately invalidated and cleared from the database, returning `429 Too Many Requests`.
-3. On incorrect guess: `login_otp_attempts` is incremented, and the client is informed of remaining attempts.
-4. On success: OTP fields and `login_otp_attempts` are cleared from the database.
-
-### OTP Transmission
-
-- Sent via Gmail SMTP (Nodemailer)
-- Uses `deviceLogoutOtpTemplate` — branded HTML email with prominent OTP display
-- OTP is valid for exactly 10 minutes
+- Sent via Nodemailer SMTP with branded HTML templates (`resetPasswordTemplate`)
+- Rate limited via `passwordResetLimiter` (max 5 requests per 15 minutes)
 
 ---
 
@@ -515,7 +500,7 @@ The admin portal is accessible only at `/admin/codifires` — this URL is:
 Same JWT mechanism as owner, but:
 - Role `superadmin` stored in token
 - `Admin` model queried (not `Cafe`)
-- No device limit (admin is trusted)
+- No `active_sessions` check (admin is trusted)
 - No OTP flow
 
 ### Admin Login URL

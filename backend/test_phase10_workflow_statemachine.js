@@ -236,65 +236,52 @@ async function runTests() {
     assert(updatedCafeA.active_sessions.length === 1, 'Device session stored in active_sessions[] on registration');
     const existingSessionId = updatedCafeA.active_sessions[0]._id.toString();
 
-    // 1.4 Second device login without logout hits starter plan limit (1 device)
-    const limitHitRes = await client.post('/auth/login', {
+    // 1.4 Second device login succeeds without plan-based device limits
+    const secondLoginRes = await client.post('/auth/login', {
       email: `test_p10_ownerA_${uniqueId}@cafe.com`,
       password: 'StrongPassword123!'
     });
-    assert(limitHitRes.status === 403 && limitHitRes.data.errorType === 'DEVICE_LIMIT_REACHED', 'Login at concurrency cap returns 403 DEVICE_LIMIT_REACHED');
+    const secondToken = secondLoginRes.data.data?.token || secondLoginRes.data.token;
+    assert(secondLoginRes.status === 200 && secondToken, 'Second device login succeeds with status 200 without device limit blockage');
 
-    // 1.5 Trigger Force Logout OTP
-    const forceLogoutRes = await client.post('/auth/login', {
-      email: `test_p10_ownerA_${uniqueId}@cafe.com`,
-      password: 'StrongPassword123!',
-      forceLogout: true,
-      logoutSessionIds: [existingSessionId]
-    });
-    assert(forceLogoutRes.status === 200 && forceLogoutRes.data.requireOtp === true, 'Force logout request triggers OTP challenge');
-
-    // 1.6 Verify OTP and complete login
-    const testOtp = '849201';
-    await Cafe.findByIdAndUpdate(cafeA._id, {
-      $set: {
-        login_otp: crypto.createHash('sha256').update(testOtp).digest('hex'),
-        login_otp_expire: Date.now() + 600000,
-        pending_logout_sessions: [existingSessionId]
-      }
-    });
-
-    const verifyOtpRes = await client.post('/auth/verify-login-otp', {
-      email: `test_p10_ownerA_${uniqueId}@cafe.com`,
-      otp: testOtp,
-      logoutSessionIds: [existingSessionId]
-    });
-    const otpToken = verifyOtpRes.data.data?.token || verifyOtpRes.data.token;
-    assert(verifyOtpRes.status === 200 && otpToken, 'OTP verification succeeds and returns new JWT');
-    ownerAToken = otpToken;
-
-    // Verify session eviction
+    // Both sessions coexist in active_sessions[]
     updatedCafeA = await Cafe.findById(cafeA._id);
-    assert(updatedCafeA.active_sessions.length === 1, 'Previous session evicted; exactly 1 active session remains');
+    assert(updatedCafeA.active_sessions.length === 2, 'Both device sessions coexist concurrently in active_sessions[]');
 
-    // 1.7 Logout purges session
+    // 1.5 Third device login also succeeds
+    const thirdLoginRes = await client.post('/auth/login', {
+      email: `test_p10_ownerA_${uniqueId}@cafe.com`,
+      password: 'StrongPassword123!'
+    });
+    const thirdToken = thirdLoginRes.data.data?.token || thirdLoginRes.data.token;
+    assert(thirdLoginRes.status === 200 && thirdToken, 'Third device login succeeds');
+
+    updatedCafeA = await Cafe.findById(cafeA._id);
+    assert(updatedCafeA.active_sessions.length === 3, 'All 3 concurrent device sessions stored in active_sessions[]');
+
+    // 1.6 Logout purges only the calling device's session
+    ownerAToken = thirdToken;
     const logoutRes = await client.post('/auth/logout', {}, {
       headers: { Authorization: `Bearer ${ownerAToken}` }
     });
     assert(logoutRes.status === 200, 'Logout succeeds');
 
-    // 1.8 Accessing protected route with revoked token returns 401
+    updatedCafeA = await Cafe.findById(cafeA._id);
+    assert(updatedCafeA.active_sessions.length === 2, 'Only calling device session purged on logout; 2 remain active');
+
+    // 1.7 Accessing protected route with revoked token returns 401
     const protectedRes = await client.get('/auth/me', {
       headers: { Authorization: `Bearer ${ownerAToken}` }
     });
     assert(protectedRes.status === 401, 'Logged-out token is rejected by auth middleware (401)');
 
-    // 1.9 Fresh login succeeds now that session is cleared
-    const reLogin = await client.post('/auth/login', {
-      email: `test_p10_ownerA_${uniqueId}@cafe.com`,
-      password: 'StrongPassword123!'
+    // 1.8 Remaining active device token still functions
+    const secondDeviceAccess = await client.get('/auth/me', {
+      headers: { Authorization: `Bearer ${secondToken}` }
     });
-    const freshToken = reLogin.data.data?.token || reLogin.data.token;
-    assert(reLogin.status === 200 && freshToken, 'Fresh login succeeds after session cleared');
-    ownerAToken = freshToken;
+    assert(secondDeviceAccess.status === 200, 'Remaining active device token continues to access protected routes');
+
+    ownerAToken = secondToken;
 
     // Register Owner B for cross-tenant isolation testing
     const regB = await client.post('/auth/register', {

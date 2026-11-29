@@ -42,7 +42,7 @@
 |---------|--------|-------|
 | Owner registration & login | ✅ Live | Email + password |
 | Set / Reset password | ✅ Live | Token via email |
-| Device limitation (OTP) | ✅ Live | Plan-based session limit |
+| Multi-device session sync | ✅ Live | Simultaneous logins across devices |
 | Dashboard with KPIs | ✅ Live | Revenue, orders, items, feedback |
 | Menu category management | ✅ Live | Create, edit, delete, reorder |
 | Menu item management | ✅ Live | CRUD + image upload + availability toggle |
@@ -150,16 +150,11 @@
 
 ## 3. Café Owner Features
 
-### 3.1 Authentication & Device Limit
+### 3.1 Authentication & Multi-Device Access
 
 **Registration:** Owner registers → receives set-password email → sets password
 
-**Login:** Email + password → if device limit reached → OTP sent → device selection modal → complete login
-
-**Device Limit by Plan:**
-- Starter: 1 device
-- Pro: 2 devices
-- Pro Plus: 3 devices
+**Login:** Email + password → direct authentication. Multi-device concurrent login is supported across all subscription plans with immediate token generation and per-session tracking in `active_sessions[]`.
 
 **Key files:**
 - `frontend/src/pages/auth/OwnerLogin.jsx`
@@ -415,7 +410,6 @@
 | Registration | Owner | Welcome + set password link |
 | Forgot password | Owner | Password reset link |
 | Subscription expiry (3 days) | Owner | Expiry warning |
-| Device limit exceeded | Owner | OTP code |
 
 ---
 
@@ -432,7 +426,7 @@
 
 | Feature | Backend File(s) | Frontend File(s) |
 |---------|-----------------|------------------|
-| Device Limitation + OTP | `authController.js`, `auth.js`, `Cafe.js` | `OwnerLogin.jsx` |
+| Multi-Device Session Management | `authController.js`, `auth.js`, `Cafe.js` | `OwnerLogin.jsx` |
 | Menu Browse | `customerController.js`, `menuRoutes.js` | `CustomerMenu.jsx` |
 | Cart & Checkout | `customerController.js`, `orderRoutes.js` | `Cart.jsx`, `Checkout.jsx` |
 | Order Tracking | `server.js` (Socket.io), `orderRoutes.js` | `OrderTracking.jsx` |
@@ -445,7 +439,7 @@
 | Admin Café Management | `adminController.js` | `CafeManagement.jsx` |
 | Platform Settings | `adminController.js`, `Settings.js` | `AdminSettings.jsx` |
 | Maintenance Mode | `Settings.js` | `App.jsx`, `Maintenance.jsx` |
-| Email OTP | `sendEmail.js`, `emailTemplates.js` | — |
+| Email Notifications | `sendEmail.js`, `emailTemplates.js` | — |
 | Revenue Ledger | `OrderRevenue.js`, `ownerController.js` | `RevenueManagement.jsx` |
 
 ---
@@ -461,7 +455,7 @@
 | Advanced Analytics | ❌ | ✅ | ✅ |
 | Priority Support | ❌ | ✅ | ✅ |
 | Custom Domain | ❌ | ✅ | ✅ |
-| Device Sessions | 1 | 2 | 3 |
+| Multi-Device Sync | ✅ | ✅ | ✅ |
 | Classic Theme | ✅ | ✅ | ✅ |
 | Additional Themes | ❌ | ✅ | All |
 | Razorpay Order Payments | ✅ | ✅ | ✅ |

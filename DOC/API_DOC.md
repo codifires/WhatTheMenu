@@ -78,53 +78,15 @@ Log in as café owner or super admin.
 }
 ```
 
-**Success Response (200) — Normal Login:**
-
-```json
-{
-  "success": true,
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "user": { "id": "...", "name": "My Café", "email": "owner@mycafe.com", "role": "owner" }
-}
-```
-
-**Success Response (200) — Device Limit Reached:**
-
-```json
-{
-  "success": true,
-  "requiresOtp": true,
-  "message": "OTP sent to your email. Select devices to log out.",
-  "sessions": [
-    { "token": "tok123...", "device_info": "Chrome on Windows", "last_active": "2026-10-18T..." }
-  ]
-}
-```
-
----
-
-### `POST /api/auth/verify-login-otp`
-
-Verify OTP and complete login when device limit is exceeded.
-
-**Auth Required:** No  
-**Body:**
-
-```json
-{
-  "email": "owner@mycafe.com",
-  "otp": "123456",
-  "selectedTokens": ["tok123..."]
-}
-```
-
 **Success Response (200):**
 
 ```json
 {
   "success": true,
-  "token": "eyJhbGci...",
-  "user": { "id": "...", "name": "My Café", "role": "owner" }
+  "data": {
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "user": { "id": "...", "name": "My Café", "email": "owner@mycafe.com", "role": "owner" }
+  }
 }
 ```
 
@@ -610,7 +572,7 @@ All API responses follow a standard format:
 |---------|-------|
 | `Not authorized - no token provided` | Bearer token missing from header |
 | `Not authorized - invalid token` | Token signature mismatch or expired JWT |
-| `Device limit reached. You have been logged out.` | Session removed due to device limit enforcement |
+| `Session has expired or has been logged out. Please sign in again.` | Session revoked due to logout or password reset |
 | `User not found` | User deleted after token was issued |
 
 ---

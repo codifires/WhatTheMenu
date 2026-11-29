@@ -8,7 +8,7 @@
 
 1. [User Roles & Permissions](#1-user-roles--permissions)
 2. [Subscription Plans & Tier Rules](#2-subscription-plans--tier-rules)
-3. [Device Limitation Rules](#3-device-limitation-rules)
+3. [Multi-Device Session Rules](#3-multi-device-session-rules)
 4. [Authentication Rules](#4-authentication-rules)
 5. [Menu Management Rules](#5-menu-management-rules)
 6. [Order Flow Rules](#6-order-flow-rules)
@@ -69,7 +69,7 @@ Customer (no account)
 | Feature | Starter (Free Trial) | Pro | Pro Plus |
 |---------|---------------------|-----|---------|
 | **Price** | Free (trial) / ₹299/mo | ₹499/mo | Higher |
-| **Device Limit** | 1 | 2 | 3 |
+| **Multi-Device Sync** | ✅ Included | ✅ Included | ✅ Included |
 | **Menu Items** | Up to 50 | Unlimited | Unlimited |
 | **Analytics** | Basic | Advanced | Advanced |
 | **Support** | Email | Priority | Priority |
@@ -115,45 +115,19 @@ Customer (no account)
 
 ---
 
-## 3. Device Limitation Rules
+## 3. Multi-Device Session Rules
 
 ### Core Rule
 
-An owner's account can only be logged in on a **limited number of devices simultaneously**, based on their subscription plan.
-
-| Plan | Max Active Sessions |
-|------|-------------------|
-| Starter | 1 device |
-| Pro | 2 devices |
-| Pro Plus | 3 devices |
+Café owners can log in simultaneously across multiple devices (e.g. desktop counter, kitchen tablet, mobile phone) without plan-based device limits.
 
 ### Session Lifecycle
 
-1. **Login** → JWT token issued, `active_sessions[]` entry added to `Cafe` document
+1. **Login** → JWT token issued, `active_sessions[]` entry added to `Cafe` document with device info and timestamp
 2. **Request** → Every authenticated request validates token exists in `active_sessions[]`
 3. **`last_active`** → Refreshed at most once every 10 minutes (throttled to reduce DB writes)
-4. **Logout** → Session entry removed from `active_sessions[]`
-5. **OTP removal** → On verified OTP, `pending_logout_sessions[]` tokens removed from `active_sessions[]`
-
-### Over-Limit Login Flow
-
-When a new login attempt exceeds the device limit:
-
-```
-1. Login request received
-2. active_sessions.length >= plan_limit → Device limit reached
-3. Generate 6-digit OTP (crypto.randomInt or Math.random)
-4. Store OTP (hashed) + expiry (10 min) in cafe.login_otp, login_otp_expire
-5. Store targeted session tokens in cafe.pending_logout_sessions[]
-6. Send OTP to café owner's email (deviceLogoutOtpTemplate)
-7. Return 200 with:
-   { requiresOtp: true, message: 'OTP sent', sessions: [{token, device_info, last_active}] }
-8. Frontend shows device selection modal:
-   - Owner selects which device(s) to log out
-   - Submits OTP + selectedTokens[]
-9. Backend verifies OTP, removes selected sessions from active_sessions
-10. New session added, login completes
-```
+4. **Logout** → Calling device's session entry removed from `active_sessions[]` without affecting other devices
+5. **Password Reset / Admin Suspension** → Clears all active sessions across all devices for security
 
 ### Session Validation Per Request
 
@@ -164,13 +138,13 @@ Every request to a protected route:
 3. Load Cafe document from DB
 4. Check: active_sessions.some(s => s.token === token)
    → Found: proceed (+ throttled last_active refresh)
-   → Not found: return 401 "Device limit reached. You have been logged out."
+   → Not found: return 401 "Session has expired or has been logged out. Please sign in again."
 ```
 
 ### Logout Rules
 
-- **Single device logout:** Removes only the current session token
-- **OTP-verified logout:** Removes selected pending session tokens
+- **Single device logout:** Removes only the current session token (`POST /api/auth/logout`)
+- **Password reset:** Revokes all active sessions immediately
 - **Admin suspend:** Clears ALL `active_sessions[]` for the café
 
 ---
@@ -384,15 +358,6 @@ new → accepted → preparing → ready → completed
 | Owner registration | New owner | Welcome + set-password link |
 | Forgot password | Registered owner | Reset password link |
 | Subscription expiring (3 days out) | Café owner | Expiry warning email |
-| Device limit reached on login | Café owner | OTP code for device logout |
-
-### OTP Email Rules
-
-1. OTP is **6 digits**, randomly generated
-2. Valid for **10 minutes**
-3. Stored hashed/plain in `cafe.login_otp`, expiry in `cafe.login_otp_expire`
-4. Email sent to café's registered email address
-5. Max one OTP active at a time — new login attempt overwrites previous OTP
 
 ---
 

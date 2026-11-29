@@ -21,6 +21,27 @@ const cafeSchema = new mongoose.Schema({
     default: '',
     maxlength: 500
   },
+  tagline: {
+    type: String,
+    default: '',
+    trim: true,
+    maxlength: 200
+  },
+  opening_hours: {
+    type: String,
+    default: '',
+    trim: true,
+    maxlength: 100
+  },
+  is_open: {
+    type: Boolean,
+    default: true
+  },
+  banner_image: {
+    type: String,
+    default: '',
+    maxlength: 500
+  },
   address: {
     type: String,
     default: '',
@@ -165,9 +186,9 @@ cafeSchema.pre('save', async function (next) {
     const salt = await bcrypt.genSalt(12);
     this.password = await bcrypt.hash(this.password, salt);
   }
-  // Protection against unbounded arrays: keep maximum 5 active sessions
-  if (this.active_sessions && this.active_sessions.length > 5) {
-    this.active_sessions = this.active_sessions.slice(-5);
+  // Protection against unbounded arrays: keep maximum 50 active sessions
+  if (this.active_sessions && this.active_sessions.length > 50) {
+    this.active_sessions = this.active_sessions.slice(-50);
   }
   next();
 });

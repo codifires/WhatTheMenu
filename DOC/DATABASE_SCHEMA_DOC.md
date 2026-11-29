@@ -138,10 +138,10 @@ const uri = (process.env.NODE_ENV === 'production' || process.env.RENDER)
 | `is_active` | Boolean | — | `true` | Admin can suspend |
 | `resetPasswordToken` | String | — | — | Hashed token |
 | `resetPasswordExpire` | Date | — | — | Token TTL |
-| `login_otp` | String | — | — | 6-digit OTP for device limit |
-| `login_otp_expire` | Date | — | — | OTP TTL (10 minutes) |
-| `pending_logout_sessions` | [String] | — | `[]` | Session tokens to remove after OTP |
-| `active_sessions` | [SessionSchema] | — | `[]` | Currently active device sessions |
+| `login_otp` | String | — | — | Legacy OTP field (deprecated) |
+| `login_otp_expire` | Date | — | — | Legacy OTP TTL (deprecated) |
+| `pending_logout_sessions` | [String] | — | `[]` | Legacy session tokens list (deprecated) |
+| `active_sessions` | [SessionSchema] | — | `[]` | Active device sessions for token validation and revocation |
 | `created_at` | Date | — | auto | — |
 | `updated_at` | Date | — | auto | — |
 

@@ -39,7 +39,7 @@ const protect = async (req, res, next) => {
       });
     }
 
-    // Enforce Account Status & Device Limit for Café Owners
+    // Enforce Account Status & Active Session Validity for Café Owners
     if (decoded.role === 'owner') {
       // 1. Check account active status
       if (req.user.is_active === false) {
@@ -51,12 +51,12 @@ const protect = async (req, res, next) => {
         });
       }
 
-      // 2. Enforce Device Limit
+      // 2. Enforce Session Validity (Revocation on Logout / Password Reset / Admin Suspension)
       const isValid = req.user.active_sessions && req.user.active_sessions.some(s => s.token === token);
       if (!isValid) {
         return res.status(401).json({
           success: false,
-          message: 'Device limit reached. You have been logged out because a new device logged in.',
+          message: 'Session has expired or has been logged out. Please sign in again.',
           code: 'AUTHENTICATION_ERROR',
           request_id: req.id
         });

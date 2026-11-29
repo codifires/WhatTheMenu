@@ -320,101 +320,77 @@ async function runAuditTests() {
     assert(healthRes.headers['x-powered-by'] === undefined, 'X-Powered-By header is removed (No framework signature leaked)');
 
     // =========================================================================
-    // TEST 9: OTP 60-Second Resend Cooldown & Abuse Protection
+    // TEST 9: Multi-Device Concurrent Session Concurrency & Non-Blocking Login
     // =========================================================================
-    console.log('\n🛡️  TEST 9: OTP 60-Second Resend Cooldown & Abuse Protection');
-    const otpTestEmail = `otp_cooldown_${Date.now()}@example.com`;
-    const otpCafe = await Cafe.create({
-      name: 'OTP Cooldown Cafe',
-      email: otpTestEmail,
+    console.log('\n🛡️  TEST 9: Multi-Device Concurrent Session Concurrency & Non-Blocking Login');
+    const multiDeviceEmail = `multi_device_${Date.now()}@example.com`;
+    const multiDeviceCafe = await Cafe.create({
+      name: 'Multi-Device Cafe',
+      email: multiDeviceEmail,
       password: 'SecurePassword123!',
       is_active: true,
       subscription_status: 'active',
-      subscription: { plan_name: 'starter' },
-      active_sessions: [
-        { token: 'existing-dummy-token-1', device_info: 'Chrome on Windows', last_active: new Date() }
-      ]
+      subscription: { plan_name: 'starter' }
     });
 
-    // First forceLogout request - triggers OTP generation & simulated email
-    const otpRes1 = await axios.post(`${API_BASE}/auth/login`, {
-      email: otpTestEmail,
-      password: 'SecurePassword123!',
-      forceLogout: true
-    });
-    assert(otpRes1.data.success === true && otpRes1.data.requireOtp === true, 'First forceLogout request triggers OTP generation');
+    // Login from 3 distinct devices
+    const device1Res = await axios.post(`${API_BASE}/auth/login`, {
+      email: multiDeviceEmail,
+      password: 'SecurePassword123!'
+    }, { headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' } });
+    assert(device1Res.data.success === true && device1Res.data.data?.token, 'Device 1 (Mobile) login succeeds directly');
+    const token1 = device1Res.data.data.token;
 
-    // Immediate second forceLogout request within 60 seconds - should be throttled
-    let cooldownTriggered = false;
-    try {
-      await axios.post(`${API_BASE}/auth/login`, {
-        email: otpTestEmail,
-        password: 'SecurePassword123!',
-        forceLogout: true
-      });
-    } catch (err) {
-      if (err.response?.status === 429 && err.response?.data?.message?.includes('wait')) {
-        cooldownTriggered = true;
-      }
-    }
-    assert(cooldownTriggered, 'Immediate repeated OTP request within 60s rejected with 429 Resend Cooldown');
+    const device2Res = await axios.post(`${API_BASE}/auth/login`, {
+      email: multiDeviceEmail,
+      password: 'SecurePassword123!'
+    }, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0' } });
+    assert(device2Res.data.success === true && device2Res.data.data?.token, 'Device 2 (Desktop) login succeeds directly without plan-based cap');
+    const token2 = device2Res.data.data.token;
+
+    const device3Res = await axios.post(`${API_BASE}/auth/login`, {
+      email: multiDeviceEmail,
+      password: 'SecurePassword123!'
+    }, { headers: { 'User-Agent': 'Mozilla/5.0 (iPad; CPU OS 16_5 like Mac OS X)' } });
+    assert(device3Res.data.success === true && device3Res.data.data?.token, 'Device 3 (Tablet) login succeeds directly');
+    const token3 = device3Res.data.data.token;
+
+    // Verify all 3 sessions stored in active_sessions[]
+    const cafeInDb = await Cafe.findById(multiDeviceCafe._id);
+    assert(cafeInDb.active_sessions.length === 3, 'All 3 concurrent device sessions stored in active_sessions[]');
+
+    // Verify all 3 tokens can access dashboard concurrently
+    const dash1 = await axios.get(`${API_BASE}/owner/dashboard`, { headers: { Authorization: `Bearer ${token1}` } });
+    const dash2 = await axios.get(`${API_BASE}/owner/dashboard`, { headers: { Authorization: `Bearer ${token2}` } });
+    const dash3 = await axios.get(`${API_BASE}/owner/dashboard`, { headers: { Authorization: `Bearer ${token3}` } });
+    assert(dash1.status === 200 && dash2.status === 200 && dash3.status === 200, 'All 3 devices access protected owner endpoints concurrently');
 
     // =========================================================================
-    // TEST 10: Hashed OTP Verification & Maximum Attempt Lockout
+    // TEST 10: Individual Device Session Logout & Revocation Isolation
     // =========================================================================
-    console.log('\n🛡️  TEST 10: Hashed OTP Storage & Max 5-Attempt Invalidation');
-    const otpLockoutEmail = `otp_lockout_${Date.now()}@example.com`;
-    const rawOtpCode = '654321';
-    const hashedOtpCode = crypto.createHash('sha256').update(rawOtpCode).digest('hex');
-
-    const otpLockoutCafe = await Cafe.create({
-      name: 'OTP Lockout Cafe',
-      email: otpLockoutEmail,
-      password: 'SecurePassword123!',
-      is_active: true,
-      subscription_status: 'active',
-      subscription: { plan_name: 'starter' },
-      login_otp: hashedOtpCode,
-      login_otp_expire: Date.now() + 10 * 60 * 1000,
-      login_otp_attempts: 0
+    console.log('\n🛡️  TEST 10: Individual Device Session Logout & Revocation Isolation');
+    const logoutRes1 = await axios.post(`${API_BASE}/auth/logout`, {}, {
+      headers: { Authorization: `Bearer ${token1}` }
     });
+    assert(logoutRes1.status === 200, 'Device 1 logout succeeds');
 
-    const otpCafeInDb = await Cafe.findOne({ email: otpLockoutEmail }).select('+login_otp +login_otp_attempts');
-    assert(typeof otpCafeInDb.login_otp === 'string' && otpCafeInDb.login_otp.length === 64, 'OTP is stored as SHA-256 hash (64 hex characters), not plaintext');
+    const updatedCafeInDb = await Cafe.findById(multiDeviceCafe._id);
+    assert(updatedCafeInDb.active_sessions.length === 2, 'Only Device 1 session removed; Device 2 & 3 remain active');
 
-    // Send 4 failed verification attempts
-    for (let attempt = 1; attempt <= 4; attempt++) {
-      let attemptFailed = false;
-      try {
-        await axios.post(`${API_BASE}/auth/verify-login-otp`, {
-          email: otpLockoutEmail,
-          otp: '000000'
-        });
-      } catch (err) {
-        if (err.response?.status === 400 && err.response?.data?.message?.includes('remaining')) {
-          attemptFailed = true;
-        }
-      }
-      assert(attemptFailed, `Failed OTP attempt ${attempt}/5 returns 400 with remaining attempts counter`);
-    }
-
-    // 5th failed attempt should trigger account OTP invalidation and 429
-    let lockoutTriggered = false;
+    // Device 1 is now rejected (401)
+    let token1Revoked = false;
     try {
-      await axios.post(`${API_BASE}/auth/verify-login-otp`, {
-        email: otpLockoutEmail,
-        otp: '000000'
-      });
+      await axios.get(`${API_BASE}/owner/dashboard`, { headers: { Authorization: `Bearer ${token1}` } });
     } catch (err) {
-      if (err.response?.status === 429 && err.response?.data?.message?.includes('invalidated')) {
-        lockoutTriggered = true;
+      if (err.response?.status === 401 && err.response?.data?.message?.includes('Session has expired')) {
+        token1Revoked = true;
       }
     }
-    assert(lockoutTriggered, '5th failed OTP attempt triggers 429 lockout and invalidates code');
+    assert(token1Revoked, 'Logged-out Device 1 session is rejected with 401 Unauthorized');
 
-    const lockedCafeInDb = await Cafe.findOne({ email: otpLockoutEmail }).select('+login_otp');
-    assert(lockedCafeInDb.login_otp === undefined || lockedCafeInDb.login_otp === null, 'OTP is wiped from database after 5 failed attempts (Single-use / lockout enforcement)');
-
+    // Device 2 and Device 3 continue to function normally
+    const dash2After = await axios.get(`${API_BASE}/owner/dashboard`, { headers: { Authorization: `Bearer ${token2}` } });
+    assert(dash2After.status === 200, 'Device 2 remains active and authenticated after Device 1 logout');
 
     // =========================================================================
     // TEST 11: Session Invalidation on Password Reset
@@ -458,7 +434,7 @@ async function runAuditTests() {
         headers: { Authorization: `Bearer ${initialToken}` }
       });
     } catch (err) {
-      if (err.response?.status === 401 && err.response?.data?.message?.includes('Device limit reached')) {
+      if (err.response?.status === 401 && err.response?.data?.message?.includes('Session has expired')) {
         oldTokenRevoked = true;
       }
     }

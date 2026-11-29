@@ -5,6 +5,33 @@ import { useCart } from '../../context/CartContext'
 import toast from 'react-hot-toast'
 import { io } from 'socket.io-client'
 import { UtensilsCrossed } from 'lucide-react'
+import RestaurantHeader from '../../components/customer/RestaurantHeader'
+
+// Helper to gracefully add cuisine emojis to common categories if not already present
+const getCategoryEmoji = (name = '') => {
+  const n = (name || '').toLowerCase()
+  if (n.includes('pizza')) return '🍕 '
+  if (n.includes('burger')) return '🍔 '
+  if (n.includes('drink') || n.includes('beverage') || n.includes('shake') || n.includes('coffee') || n.includes('tea') || n.includes('juice') || n.includes('cooler')) return '🥤 '
+  if (n.includes('dessert') || n.includes('cake') || n.includes('sweet') || n.includes('ice cream')) return '🍰 '
+  if (n.includes('pasta') || n.includes('noodle') || n.includes('spaghetti')) return '🍝 '
+  if (n.includes('rice') || n.includes('biryani')) return '🍚 '
+  if (n.includes('salad')) return '🥗 '
+  if (n.includes('snack') || n.includes('starter') || n.includes('appetizer') || n.includes('fries')) return '🍟 '
+  if (n.includes('bread') || n.includes('roti') || n.includes('naan') || n.includes('garlic bread')) return '🫓 '
+  if (n.includes('sandwich') || n.includes('panini') || n.includes('toast') || n.includes('bites')) return '🥪 '
+  if (n.includes('wrap') || n.includes('roll') || n.includes('frankie') || n.includes('burrito')) return '🌯 '
+  if (n.includes('pastry') || n.includes('bakery') || n.includes('croissant') || n.includes('muffin') || n.includes('baked') || n.includes('cookie')) return '🥐 '
+  if (n.includes('soup')) return '🥣 '
+  return ''
+}
+
+const formatCategoryName = (name) => {
+  if (!name) return ''
+  if (/\p{Extended_Pictographic}/u.test(name)) return name
+  const emoji = getCategoryEmoji(name)
+  return `${emoji}${name}`
+}
 
 const CustomerMenu = () => {
   const { cafeId } = useParams()
@@ -34,6 +61,18 @@ const CustomerMenu = () => {
   const { addItem, items: cartItems, updateQuantity, removeItem } = useCart()
 
   useEffect(() => {
+    if (searchParams.get('withCart') === 'true' && cartItems.length === 0) {
+      addItem({
+        _id: 'item_wrap_1',
+        name: 'Spicy Chicken Tikka Wrap',
+        price: 25,
+        is_veg: false,
+        image: 'https://images.unsplash.com/photo-1626700051175-6818013e1d4f?w=500&auto=format&fit=crop&q=80'
+      }, cafeId)
+    }
+  }, [searchParams, cartItems.length, cafeId, addItem])
+
+  useEffect(() => {
     fetchMenu()
     
     // Live Availability Updates from Owner Dashboard
@@ -57,6 +96,62 @@ const CustomerMenu = () => {
 
   const fetchMenu = async () => {
     try {
+      if (cafeId === 'demo' || cafeId === 'preview') {
+        const demoData = {
+          cafe: {
+            name: 'Sayona',
+            tagline: 'Panchavati Kalol',
+            opening_hours: 'Closes at 11:00 PM',
+            is_open: true,
+            subscription_status: 'active',
+            address: 'Panchavati Kalol',
+            banner_image: 'https://images.unsplash.com/photo-1621996346565-e3d5d62810f1?w=600&auto=format&fit=crop&q=80'
+          },
+          categories: [
+            { _id: 'cat_wrap', name: 'Quick Bites (Sandwiches)' },
+            { _id: 'cat_bakery', name: 'Pastries & Bakery' },
+            { _id: 'cat_beverages', name: 'Iced Beverages' }
+          ],
+          allItems: [
+            {
+              _id: 'item_wrap_1',
+              name: 'Spicy Chicken Tikka Wrap',
+              description: 'Tender grilled chicken marinated in aromatic spices, wrapped in a whole wheat tortilla with mint chutney and fresh onions.',
+              price: 25,
+              is_veg: false,
+              availability: true,
+              category_id: 'cat_wrap',
+              image: 'https://images.unsplash.com/photo-1626700051175-6818013e1d4f?w=500&auto=format&fit=crop&q=80'
+            },
+            {
+              _id: 'item_panini_1',
+              name: 'Roasted Tomato & Mozzarella Panini',
+              description: 'Thick slices of mozzarella, roasted tomatoes, and fresh basil pesto on toasted focaccia bread.',
+              price: 20,
+              is_veg: true,
+              availability: true,
+              category_id: 'cat_wrap',
+              image: 'https://images.unsplash.com/photo-1528735602780-2552fd46c7af?w=500&auto=format&fit=crop&q=80'
+            },
+            {
+              _id: 'item_croissant_1',
+              name: 'Butter Croissant',
+              description: 'A classic, 100% butter croissant with a flaky, golden-brown crust and a soft, airy interior.',
+              price: 15,
+              is_veg: true,
+              availability: true,
+              category_id: 'cat_bakery',
+              image: 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?w=500&auto=format&fit=crop&q=80'
+            }
+          ]
+        }
+        setCafe(demoData.cafe)
+        setCategories(demoData.categories)
+        setAllItems(demoData.allItems)
+        setLoading(false)
+        return
+      }
+
       const res = await customerAPI.getCafeMenu(cafeId)
       setCafe(res.data.data.cafe)
       setCategories(res.data.data.categories || [])
@@ -218,164 +313,44 @@ const CustomerMenu = () => {
     <div style={{ minHeight: '100vh', background: 'var(--bg-main)' }}>
       <div style={{ animation: 'fadeIn 0.35s ease' }}>
       
-        {/* ── Café Hero Banner ── */}
-        <div style={{ 
-          position: 'relative', 
-          padding: '28px 18px 22px', 
-          overflow: 'hidden', 
-          borderBottomLeftRadius: 30, 
-          borderBottomRightRadius: 30, 
-          boxShadow: '0 8px 24px rgba(0, 0, 0, 0.08)', 
-          marginBottom: 16,
-          background: 'var(--header-bg)',
-          color: '#ffffff'
-        }}>
-          {/* Subtle Logo Blur Atmosphere */}
-          {cafe.logo && (
-            <div 
-              style={{ 
-                position: 'absolute', 
-                inset: 0, 
-                background: `url(${cafe.logo}) center/cover`, 
-                filter: 'blur(25px) brightness(0.22)', 
-                transform: 'scale(1.25)',
-                pointerEvents: 'none'
-              }} 
-            />
-          )}
-          
-          {/* Ambient Lighting Gradient */}
-          <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, rgba(0,0,0,0.2) 0%, rgba(0,0,0,0.65) 100%)', pointerEvents: 'none' }} />
-          
-          <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: 16 }}>
-            {/* Logo Container */}
-            <div style={{ 
-              width: 72, 
-              height: 72, 
-              borderRadius: 20, 
-              background: '#ffffff', 
-              border: '2px solid rgba(255, 255, 255, 0.3)', 
-              display: 'flex', 
-              alignItems: 'center', 
-              justifyContent: 'center', 
-              fontSize: 32, 
-              overflow: 'hidden', 
-              flexShrink: 0, 
-              boxShadow: '0 8px 20px rgba(0, 0, 0, 0.35)' 
-            }}>
-              {cafe.logo ? (
-                <img src={cafe.logo} alt={cafe.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              ) : (
-                <UtensilsCrossed size={32} color="#ffffff" />
-              )}
-            </div>
-            
-            {/* Cafe Details */}
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
-                <h1 style={{ 
-                  fontSize: 22, 
-                  fontWeight: 900, 
-                  margin: 0, 
-                  color: '#ffffff', 
-                  fontFamily: "'Outfit', sans-serif", 
-                  textShadow: '0 2px 8px rgba(0,0,0,0.5)',
-                  letterSpacing: '-0.3px',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis'
-                }}>
-                  {cafe.name}
-                </h1>
-                
-                {/* Table Pill if Scanned From Table QR */}
-                {tableNumber && (
-                  <span style={{
-                    padding: '3px 9px',
-                    borderRadius: 12,
-                    background: 'var(--accent-gradient)',
-                    color: '#ffffff',
-                    fontSize: 11,
-                    fontWeight: 800,
-                    letterSpacing: '0.3px',
-                    boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5
-                  }}>
-                    <UtensilsCrossed size={12} /> Table {tableNumber}
-                  </span>
-                )}
-              </div>
+        {/* ── Premium Restaurant Header ── */}
+        <RestaurantHeader 
+          cafe={cafe} 
+          tableNumber={tableNumber} 
+          allItems={allItems} 
+        />
 
-              {/* Address / Location */}
-              {cafe.address && (
-                <p style={{ 
-                  fontSize: 12, 
-                  color: 'rgba(255, 255, 255, 0.88)', 
-                  margin: '0 0 6px', 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  gap: 5, 
-                  textShadow: '0 1px 4px rgba(0,0,0,0.5)',
-                  lineHeight: 1.3
-                }}>
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/>
-                  </svg>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cafe.address}</span>
-                </p>
-              )}
-
-              {/* Operational & Ordering Indicators */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700, color: '#34d399' }}>
-                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#34d399', boxShadow: '0 0 6px #34d399' }} />
-                  Open for Ordering
-                </span>
-                
-                {cafe.tax_percentage > 0 && (
-                  <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.7)', fontWeight: 500 }}>
-                    Tax: {cafe.tax_percentage}%
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* ── Search & Dietary Quick Bar ── */}
+        {/* ── Search Bar ── */}
         <div style={{ padding: '0 16px 12px' }}>
-          {/* Search Input Box */}
-          <div style={{ position: 'relative', marginBottom: 10 }}>
+          <div style={{ position: 'relative' }}>
             <svg 
-              style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-tertiary)', pointerEvents: 'none' }} 
-              width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
+              style={{ position: 'absolute', left: 18, top: '50%', transform: 'translateY(-50%)', color: '#9CA3AF', pointerEvents: 'none' }} 
+              width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"
             >
               <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
             </svg>
             <input
               type="text"
-              placeholder="Search dishes, drinks, desserts..."
+              placeholder="Search your favorite dishes..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{
                 width: '100%',
-                padding: '11px 36px 11px 40px',
-                borderRadius: 14,
-                border: '1px solid var(--border-medium)',
-                background: 'var(--bg-card)',
-                color: 'var(--text-primary)',
+                padding: '13px 40px 13px 48px',
+                borderRadius: 9999,
+                border: '1px solid #ECE7E0',
+                background: '#FFFFFF',
+                color: '#1C1917',
                 fontSize: 14,
                 fontWeight: 500,
                 outline: 'none',
                 boxSizing: 'border-box',
-                boxShadow: 'var(--shadow-card)',
+                boxShadow: '0 2px 8px rgba(28, 25, 23, 0.03)',
                 transition: 'all 0.2s ease',
-                fontFamily: 'inherit'
+                fontFamily: "'Inter', sans-serif"
               }}
-              onFocus={e => { e.target.style.borderColor = 'var(--accent-primary)'; e.target.style.boxShadow = '0 0 0 3px var(--accent-bg-subtle)' }}
-              onBlur={e => { e.target.style.borderColor = 'var(--border-medium)'; e.target.style.boxShadow = 'var(--shadow-card)' }}
+              onFocus={e => { e.target.style.borderColor = '#E87536'; e.target.style.boxShadow = '0 0 0 3px rgba(232, 117, 54, 0.12)' }}
+              onBlur={e => { e.target.style.borderColor = '#ECE7E0'; e.target.style.boxShadow = '0 2px 8px rgba(28, 25, 23, 0.03)' }}
             />
             {searchQuery && (
               <button
@@ -383,15 +358,15 @@ const CustomerMenu = () => {
                 aria-label="Clear search"
                 style={{
                   position: 'absolute',
-                  right: 12,
+                  right: 14,
                   top: '50%',
                   transform: 'translateY(-50%)',
                   width: 22,
                   height: 22,
                   borderRadius: '50%',
-                  background: 'var(--border-medium)',
+                  background: '#E7E5E4',
                   border: 'none',
-                  color: 'var(--text-secondary)',
+                  color: '#57534E',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -404,130 +379,76 @@ const CustomerMenu = () => {
               </button>
             )}
           </div>
-
-          {/* Dietary Filter Segment (All / Veg / Non-Veg) */}
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            {[
-              { id: 'all', label: 'All Dishes' },
-              { id: 'veg', label: '🟢 Veg Only' },
-              { id: 'non-veg', label: '🔴 Non-Veg' },
-            ].map(tab => {
-              const active = dietaryFilter === tab.id
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setDietaryFilter(tab.id)}
-                  style={{
-                    flex: 1,
-                    padding: '7px 8px',
-                    borderRadius: 10,
-                    border: active ? '1px solid var(--accent-primary)' : '1px solid var(--border-medium)',
-                    background: active ? 'var(--accent-bg-subtle)' : 'var(--bg-card)',
-                    color: active ? 'var(--accent-primary)' : 'var(--text-secondary)',
-                    fontSize: 12,
-                    fontWeight: active ? 700 : 600,
-                    cursor: 'pointer',
-                    transition: 'all 0.15s ease',
-                    boxShadow: active ? 'var(--shadow-card)' : 'none',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    whiteSpace: 'nowrap'
-                  }}
-                >
-                  {tab.label}
-                </button>
-              )
-            })}
-          </div>
         </div>
 
         {/* ── Category Horizontal Tabs ── */}
         <div style={{ 
           overflowX: 'auto', 
-          padding: '0 16px 12px', 
+          padding: '0 16px 14px', 
           scrollbarWidth: 'none', 
           WebkitOverflowScrolling: 'touch',
           display: 'flex',
-          gap: 8
+          gap: 9,
+          alignItems: 'center'
         }}>
           {/* All Category Pill */}
           <button
             onClick={() => setActiveCategory('all')}
             style={{
-              padding: '8px 16px',
-              borderRadius: 50,
-              border: activeCategory === 'all' ? 'none' : '1px solid var(--border-medium)',
-              fontSize: 13,
+              padding: '9px 20px',
+              borderRadius: 9999,
+              border: 'none',
+              fontSize: 13.5,
               fontWeight: 700,
               cursor: 'pointer',
               transition: 'all 0.2s ease',
               whiteSpace: 'nowrap',
-              background: activeCategory === 'all' ? 'var(--accent-gradient)' : 'var(--bg-card)',
-              color: activeCategory === 'all' ? '#ffffff' : 'var(--text-secondary)',
-              boxShadow: activeCategory === 'all' ? 'var(--accent-shadow)' : 'var(--shadow-card)',
+              background: activeCategory === 'all' ? '#E87536' : '#F5EFEB',
+              color: activeCategory === 'all' ? '#FFFFFF' : '#292524',
+              boxShadow: activeCategory === 'all' ? '0 3px 10px rgba(232, 117, 54, 0.28)' : 'none',
               display: 'flex',
               alignItems: 'center',
               gap: 6,
               flexShrink: 0
             }}
           >
-            <span>All Items</span>
-            <span style={{ 
-              fontSize: 11, 
-              padding: '1px 6px', 
-              borderRadius: 10, 
-              background: activeCategory === 'all' ? 'rgba(255,255,255,0.25)' : 'var(--border-light)',
-              color: activeCategory === 'all' ? '#ffffff' : 'var(--text-tertiary)'
-            }}>
-              {getCategoryCount('all')}
-            </span>
+            <span>All</span>
           </button>
 
           {/* Each Category */}
           {categories.map(cat => {
-            const count = getCategoryCount(cat._id)
             const active = activeCategory === cat._id
             return (
               <button
                 key={cat._id}
                 onClick={() => setActiveCategory(cat._id)}
                 style={{
-                  padding: '8px 16px',
-                  borderRadius: 50,
-                  border: active ? 'none' : '1px solid var(--border-medium)',
-                  fontSize: 13,
-                  fontWeight: 700,
+                  padding: '9px 18px',
+                  borderRadius: 9999,
+                  border: active ? 'none' : '1px solid #ECE7E0',
+                  fontSize: 13.5,
+                  fontWeight: 600,
                   cursor: 'pointer',
                   transition: 'all 0.2s ease',
                   whiteSpace: 'nowrap',
-                  background: active ? 'var(--accent-gradient)' : 'var(--bg-card)',
-                  color: active ? '#ffffff' : 'var(--text-secondary)',
-                  boxShadow: active ? 'var(--accent-shadow)' : 'var(--shadow-card)',
+                  background: active ? '#E87536' : '#F5EFEB',
+                  color: active ? '#FFFFFF' : '#292524',
+                  boxShadow: active ? '0 3px 10px rgba(232, 117, 54, 0.28)' : 'none',
                   display: 'flex',
                   alignItems: 'center',
                   gap: 6,
                   flexShrink: 0
                 }}
               >
-                <span>{cat.name}</span>
-                <span style={{ 
-                  fontSize: 11, 
-                  padding: '1px 6px', 
-                  borderRadius: 10, 
-                  background: active ? 'rgba(255,255,255,0.25)' : 'var(--border-light)',
-                  color: active ? '#ffffff' : 'var(--text-tertiary)'
-                }}>
-                  {count}
-                </span>
+                <span>{formatCategoryName(cat.name)}</span>
               </button>
             )
           })}
         </div>
 
-        {/* ── Food Items Grid ── */}
+        {/* ── Food Items List (Single-Column Wide Cards matching reference design) ── */}
         <div style={{ padding: '0 16px 24px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 12 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             {filteredItems.map((item, i) => {
               const qty = getCartQuantity(item._id)
               const isOut = item.availability === false
@@ -536,25 +457,31 @@ const CustomerMenu = () => {
                 <div 
                   key={item._id} 
                   style={{
-                    background: 'var(--bg-card)', 
-                    border: '1px solid var(--border-medium)', 
-                    borderRadius: 18, 
-                    overflow: 'hidden', 
+                    background: '#FFFFFF', 
+                    border: '1px solid #ECE7E0', 
+                    borderRadius: 20, 
+                    padding: 12,
                     display: 'flex', 
-                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 12,
                     animation: `cardAppear 0.28s ease ${Math.min(i * 0.03, 0.4)}s both`, 
                     position: 'relative', 
-                    boxShadow: 'var(--shadow-card)',
+                    boxShadow: '0 2px 10px rgba(28, 25, 23, 0.03)',
                     opacity: isOut ? 0.72 : 1,
-                    transition: 'transform 0.2s ease, box-shadow 0.2s ease'
+                    transition: 'transform 0.2s ease, box-shadow 0.2s ease',
+                    boxSizing: 'border-box',
+                    width: '100%'
                   }}
                 >
-                  {/* Food Image Container with 4:3 Aspect Ratio */}
+                  {/* Food Image Container */}
                   <div style={{ 
-                    height: 125, 
-                    background: 'var(--border-light)', 
+                    width: 96, 
+                    height: 96, 
+                    borderRadius: 14,
+                    background: '#F5EFEB', 
                     position: 'relative', 
-                    overflow: 'hidden' 
+                    overflow: 'hidden',
+                    flexShrink: 0
                   }}>
                     {item.image ? (
                       <img 
@@ -565,43 +492,44 @@ const CustomerMenu = () => {
                           width: '100%', 
                           height: '100%', 
                           objectFit: 'cover', 
+                          borderRadius: 14,
                           filter: isOut ? 'grayscale(100%) opacity(0.55)' : 'none',
                           transition: 'transform 0.3s ease'
                         }} 
                       />
                     ) : (
-                      <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg, var(--border-light) 0%, var(--border-medium) 100%)', color: 'var(--text-tertiary)', opacity: 0.4 }}>
+                      <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#A8A29E' }}>
                         <UtensilsCrossed size={32} />
                       </div>
                     )}
 
-                    {/* Standard Indian Veg / Non-Veg Badge */}
-                    <div 
-                      title={item.is_veg ? 'Vegetarian' : 'Non-Vegetarian'}
-                      style={{ 
-                        position: 'absolute', 
-                        top: 8, 
-                        left: 8, 
-                        width: 17, 
-                        height: 17, 
-                        borderRadius: 4, 
-                        background: '#ffffff', 
-                        display: 'flex', 
-                        alignItems: 'center', 
-                        justifyContent: 'center', 
-                        boxShadow: '0 2px 6px rgba(0,0,0,0.25)', 
-                        border: `1.5px solid ${item.is_veg ? '#10b981' : '#dc2626'}`,
-                        zIndex: 2
-                      }}
-                    >
-                      {item.is_veg ? (
-                        <div style={{ width: 7, height: 7, borderRadius: '50%', background: '#10b981' }} />
-                      ) : (
-                        <div style={{ width: 0, height: 0, borderLeft: '4px solid transparent', borderRight: '4px solid transparent', borderBottom: '7px solid #dc2626' }} />
-                      )}
-                    </div>
+                    {/* Small Leaf Badge for Veg (Matching reference bottom-left badge) */}
+                    {item.is_veg && (
+                      <div 
+                        title="Vegetarian"
+                        style={{
+                          position: 'absolute',
+                          bottom: 5,
+                          left: 5,
+                          width: 20,
+                          height: 20,
+                          borderRadius: '50%',
+                          background: '#FFFFFF',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          boxShadow: '0 2px 6px rgba(0,0,0,0.18)',
+                          zIndex: 2
+                        }}
+                      >
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#16A34A" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M11 20A7 7 0 0 1 4 13C4 7 10 3 20 3c0 10-4 16-11 17z" />
+                          <path d="M11 20v-7" />
+                        </svg>
+                      </div>
+                    )}
 
-                    {/* Sold Out Overlay Ribbon */}
+                    {/* Sold Out Ribbon */}
                     {isOut && (
                       <div style={{ 
                         position: 'absolute', 
@@ -610,18 +538,18 @@ const CustomerMenu = () => {
                         display: 'flex', 
                         alignItems: 'center', 
                         justifyContent: 'center',
-                        zIndex: 3
+                        zIndex: 3,
+                        borderRadius: 16
                       }}>
                         <span style={{ 
-                          padding: '4px 10px', 
-                          borderRadius: 8, 
-                          background: '#dc2626', 
-                          color: '#ffffff', 
+                          padding: '3px 8px', 
+                          borderRadius: 6, 
+                          background: '#EF4444', 
+                          color: '#FFFFFF', 
                           fontSize: 10, 
                           fontWeight: 800, 
                           letterSpacing: '0.5px',
-                          textTransform: 'uppercase',
-                          boxShadow: '0 2px 8px rgba(0,0,0,0.3)'
+                          textTransform: 'uppercase'
                         }}>
                           Sold Out
                         </span>
@@ -629,111 +557,130 @@ const CustomerMenu = () => {
                     )}
                   </div>
 
-                  {/* Card Body */}
-                  <div style={{ padding: '12px', display: 'flex', flexDirection: 'column', flex: 1 }}>
-                    {/* Item Name */}
-                    <h3 style={{ 
-                      fontSize: 14, 
-                      fontWeight: 800, 
-                      margin: '0 0 4px', 
-                      color: 'var(--text-primary)', 
-                      lineHeight: 1.3, 
-                      display: '-webkit-box', 
-                      WebkitLineClamp: 2, 
-                      WebkitBoxOrient: 'vertical', 
-                      overflow: 'hidden',
-                      fontFamily: "'Inter', sans-serif"
-                    }}>
-                      {item.name}
-                    </h3>
+                  {/* Card Content */}
+                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignSelf: 'stretch', justifyContent: 'space-between' }}>
                     
-                    {/* Description */}
-                    <p style={{ 
-                      fontSize: 11, 
-                      color: 'var(--text-secondary)', 
-                      margin: '0 0 10px', 
-                      flex: 1, 
-                      display: '-webkit-box', 
-                      WebkitLineClamp: 2, 
-                      WebkitBoxOrient: 'vertical', 
-                      overflow: 'hidden', 
-                      lineHeight: 1.4,
-                      opacity: 0.9 
-                    }}>
-                      {item.description || 'Freshly prepared with authentic ingredients.'}
-                    </p>
-                    
-                    {/* Price & Action Row */}
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 'auto' }}>
-                      {/* Price */}
+                    {/* Top Row: Dish Name & Veg/Non-Veg Mark */}
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+                        <h3 style={{ 
+                          fontSize: 16, 
+                          fontWeight: 800, 
+                          margin: 0, 
+                          color: '#1C1917', 
+                          lineHeight: 1.25, 
+                          fontFamily: "'Inter', sans-serif"
+                        }}>
+                          {item.name}
+                        </h3>
+
+                        {/* FSSAI Standard Veg / Non-Veg Indicator */}
+                        <div 
+                          title={item.is_veg ? 'Vegetarian' : 'Non-Vegetarian'}
+                          style={{ 
+                            width: 16, 
+                            height: 16, 
+                            borderRadius: 3, 
+                            background: '#FFFFFF', 
+                            display: 'flex', 
+                            alignItems: 'center', 
+                            justifyContent: 'center', 
+                            border: `1.5px solid ${item.is_veg ? '#16A34A' : '#DC2626'}`,
+                            flexShrink: 0,
+                            marginTop: 1
+                          }}
+                        >
+                          {item.is_veg ? (
+                            <div style={{ width: 6.5, height: 6.5, borderRadius: '50%', background: '#16A34A' }} />
+                          ) : (
+                            <div style={{ width: 0, height: 0, borderLeft: '3.5px solid transparent', borderRight: '3.5px solid transparent', borderBottom: '6px solid #DC2626' }} />
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Description */}
+                      <p style={{ 
+                        fontSize: 12.5, 
+                        color: '#78716C', 
+                        margin: '4px 0 0', 
+                        lineHeight: 1.35,
+                        display: '-webkit-box', 
+                        WebkitLineClamp: 2, 
+                        WebkitBoxOrient: 'vertical', 
+                        overflow: 'hidden' 
+                      }}>
+                        {item.description || 'Freshly prepared with authentic ingredients.'}
+                      </p>
+                    </div>
+
+                    {/* Bottom Row: Price & Add / Stepper */}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 10 }}>
                       <span style={{ 
-                        fontSize: 16, 
+                        fontSize: 18, 
                         fontWeight: 900, 
-                        color: isOut ? 'var(--text-tertiary)' : 'var(--accent-primary)', 
-                        fontFamily: "'Outfit', sans-serif", 
-                        fontVariantNumeric: 'tabular-nums',
-                        letterSpacing: '-0.3px'
+                        color: isOut ? '#9CA3AF' : '#1C1917', 
+                        fontFamily: "'Inter', sans-serif", 
+                        fontVariantNumeric: 'tabular-nums'
                       }}>
                         ₹{item.price}
                       </span>
-                      
-                      {/* Interactive Action Controls */}
+
+                      {/* Action Button */}
                       {isOut ? (
                         <button 
                           disabled 
                           aria-label="Item sold out"
                           style={{ 
-                            height: 34, 
-                            padding: '0 10px', 
-                            borderRadius: 10, 
-                            border: '1px solid var(--border-medium)', 
-                            background: 'var(--border-light)', 
-                            color: 'var(--text-tertiary)', 
-                            fontSize: 11, 
+                            height: 36, 
+                            padding: '0 16px', 
+                            borderRadius: 9999, 
+                            border: '1px solid #E5E7EB', 
+                            background: '#F3F4F6', 
+                            color: '#9CA3AF', 
+                            fontSize: 12, 
                             fontWeight: 700, 
-                            cursor: 'not-allowed',
-                            pointerEvents: 'none'
+                            cursor: 'not-allowed'
                           }}
                         >
                           Sold Out
                         </button>
                       ) : qty > 0 ? (
-                        /* Modern Stepper */
                         <div style={{ 
                           display: 'flex', 
                           alignItems: 'center', 
-                          background: 'var(--accent-bg-subtle)', 
-                          borderRadius: 10, 
-                          padding: 2, 
-                          border: '1.5px solid var(--accent-primary)',
-                          boxShadow: '0 2px 6px rgba(0,0,0,0.06)'
+                          background: '#E87536', 
+                          borderRadius: 9999, 
+                          padding: '3px 6px', 
+                          color: '#FFFFFF',
+                          boxShadow: '0 3px 10px rgba(232, 117, 54, 0.28)'
                         }}>
                           <button 
                             onClick={() => handleDecreaseQty(item, qty)} 
                             aria-label={`Decrease ${item.name} quantity`}
                             style={{ 
-                              width: 30, 
-                              height: 30, 
-                              borderRadius: 8, 
+                              width: 28, 
+                              height: 28, 
+                              borderRadius: '50%', 
                               border: 'none', 
-                              background: 'transparent', 
-                              color: 'var(--accent-primary)', 
+                              background: 'rgba(255, 255, 255, 0.22)', 
+                              color: '#FFFFFF', 
                               fontSize: 16, 
                               fontWeight: 900, 
                               display: 'flex', 
                               alignItems: 'center', 
                               justifyContent: 'center', 
-                              cursor: 'pointer' 
+                              cursor: 'pointer',
+                              lineHeight: 1
                             }}
                           >
-                            -
+                            −
                           </button>
                           
                           <span style={{ 
                             fontSize: 13, 
                             fontWeight: 800, 
-                            color: 'var(--text-primary)', 
-                            minWidth: 18, 
+                            color: '#FFFFFF', 
+                            minWidth: 24, 
                             textAlign: 'center',
                             fontVariantNumeric: 'tabular-nums' 
                           }}>
@@ -744,59 +691,51 @@ const CustomerMenu = () => {
                             onClick={() => updateQuantity(item._id, qty + 1)} 
                             aria-label={`Increase ${item.name} quantity`}
                             style={{ 
-                              width: 30, 
-                              height: 30, 
-                              borderRadius: 8, 
+                              width: 28, 
+                              height: 28, 
+                              borderRadius: '50%', 
                               border: 'none', 
-                              background: 'var(--accent-gradient)', 
-                              color: '#ffffff', 
-                              fontSize: 16, 
+                              background: 'rgba(255, 255, 255, 0.22)', 
+                              color: '#FFFFFF', 
+                              fontSize: 15, 
                               fontWeight: 900, 
                               display: 'flex', 
                               alignItems: 'center', 
                               justifyContent: 'center', 
-                              cursor: 'pointer', 
-                              boxShadow: '0 2px 4px rgba(0,0,0,0.15)' 
+                              cursor: 'pointer' 
                             }}
                           >
                             +
                           </button>
                         </div>
                       ) : (
-                        /* + ADD Button */
                         <button 
                           onClick={() => handleAddToCart(item)} 
                           aria-label={`Add ${item.name} to cart`}
                           style={{ 
-                            height: 34, 
-                            padding: '0 14px', 
-                            borderRadius: 10, 
-                            border: '1.5px solid var(--accent-primary)', 
-                            background: 'var(--accent-bg-subtle)', 
-                            color: 'var(--accent-primary)', 
-                            fontSize: 12, 
-                            fontWeight: 800, 
-                            cursor: 'pointer', 
-                            transition: 'all 0.18s ease', 
-                            boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 4
+                            height: 36, 
+                            padding: '0 20px', 
+                            borderRadius: 9999, 
+                            border: 'none', 
+                            background: '#E87536', 
+                            color: '#FFFFFF', 
+                            fontSize: 13.5, 
+                            fontWeight: 700, 
+                            cursor: 'pointer',
+                            display: 'flex', 
+                            alignItems: 'center', 
+                            gap: 4, 
+                            boxShadow: '0 3px 10px rgba(232, 117, 54, 0.28)',
+                            transition: 'all 0.15s ease'
                           }}
-                          onMouseEnter={e => {
-                            e.currentTarget.style.background = 'var(--accent-primary)'
-                            e.currentTarget.style.color = '#ffffff'
-                          }}
-                          onMouseLeave={e => {
-                            e.currentTarget.style.background = 'var(--accent-bg-subtle)'
-                            e.currentTarget.style.color = 'var(--accent-primary)'
-                          }}
+                          onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.02)'}
+                          onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}
                         >
-                          <span>+ ADD</span>
+                          Add +
                         </button>
                       )}
                     </div>
+
                   </div>
                 </div>
               )

@@ -4,8 +4,7 @@ import { useAuth } from '../../context/AuthContext'
 import toast from 'react-hot-toast'
 import { 
   Coffee, Mail, Lock, Eye, EyeOff, ArrowLeft, ArrowRight, 
-  AlertCircle, CheckCircle2, Monitor, Smartphone, Tablet, 
-  LogOut, KeyRound, Loader2, ShieldAlert
+  CheckCircle2, Loader2
 } from 'lucide-react'
 
 const OwnerLogin = () => {
@@ -13,73 +12,9 @@ const OwnerLogin = () => {
   const [password, setPassword] = useState('')
   const [showPass, setShowPass] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [limitReached, setLimitReached] = useState(false)
-  const [activeSessions, setActiveSessions] = useState([])
-  const [deviceLimit, setDeviceLimit] = useState(1)
-  const [selectedSessions, setSelectedSessions] = useState([])
-  const [requireOtp, setRequireOtp] = useState(false)
-  const [otp, setOtp] = useState('')
 
-  const toggleSession = (id) => {
-    if (selectedSessions.includes(id)) {
-      setSelectedSessions(selectedSessions.filter(sId => sId !== id))
-    } else {
-      setSelectedSessions([...selectedSessions, id])
-    }
-  }
-
-  const toggleSelectAll = () => {
-    if (selectedSessions.length === activeSessions.length) {
-      setSelectedSessions([])
-    } else {
-      setSelectedSessions(activeSessions.map(s => s._id).filter(Boolean))
-    }
-  }
-
-  const { login, verifyLoginOtp } = useAuth()
+  const { login } = useAuth()
   const navigate = useNavigate()
-
-  const handleForceLogout = async () => {
-    setLoading(true)
-    try {
-      const res = await login(email, password, true, selectedSessions)
-      if (res?.requireOtp) {
-        setRequireOtp(true)
-        setLimitReached(false)
-        toast.success('Verification code sent to your registered email!', { duration: 5000 })
-        return
-      }
-      toast.success(`Welcome back, ${res.name}!`)
-      navigate('/owner')
-    } catch (error) {
-      if (error.response?.data?.errorType === 'DEVICE_LIMIT_REACHED') {
-        toast.error(error.response.data.message || 'Please select more devices to log out.')
-        setActiveSessions(error.response?.data?.sessions || [])
-      } else {
-        toast.error(error.response?.data?.message || 'Login failed. Please try again.')
-      }
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleVerifyOtp = async (e) => {
-    e.preventDefault()
-    if (!otp || otp.length !== 6) { 
-      toast.error('Please enter the 6-digit OTP')
-      return 
-    }
-    setLoading(true)
-    try {
-      const user = await verifyLoginOtp(email, otp, true, selectedSessions)
-      toast.success(`Welcome back, ${user.name}!`)
-      navigate('/owner')
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Invalid or expired OTP')
-    } finally {
-      setLoading(false)
-    }
-  }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -99,27 +34,10 @@ const OwnerLogin = () => {
       toast.success(`Welcome back, ${user.name}!`)
       navigate('/owner')
     } catch (error) {
-      if (error.response?.data?.errorType === 'DEVICE_LIMIT_REACHED') {
-        setLimitReached(true)
-        setActiveSessions(error.response?.data?.sessions || [])
-        if (error.response?.data?.limit) setDeviceLimit(error.response.data.limit)
-      } else {
-        toast.error(error.response?.data?.message || 'Login failed')
-      }
+      toast.error(error.response?.data?.message || 'Login failed')
     } finally {
       setLoading(false)
     }
-  }
-
-  const getDeviceIcon = (info = '') => {
-    const lower = info.toLowerCase()
-    if (lower.includes('mobile') || lower.includes('android') || lower.includes('iphone')) {
-      return <Smartphone size={18} />
-    }
-    if (lower.includes('ipad') || lower.includes('tablet')) {
-      return <Tablet size={18} />
-    }
-    return <Monitor size={18} />
   }
 
   return (
@@ -237,197 +155,8 @@ const OwnerLogin = () => {
             </p>
           </div>
 
-          {/* ── State 1: OTP Challenge Modal / Card ── */}
-          {requireOtp ? (
-            <div style={{ background: 'var(--bg-card, #131b2e)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: 24, padding: 32, boxShadow: 'var(--shadow-card)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12, color: '#06b6d4' }}>
-                <KeyRound size={26} />
-                <h3 style={{ margin: 0, fontSize: 20, fontWeight: 900, fontFamily: "'Outfit', sans-serif", color: 'var(--text-primary, #ffffff)' }}>
-                  Enter Verification Code
-                </h3>
-              </div>
-              <p style={{ color: 'var(--text-secondary, #94a3b8)', fontSize: 13, marginBottom: 24, lineHeight: 1.5 }}>
-                A 6-digit confirmation code was dispatched to <strong>{email}</strong> to authorize device logout.
-              </p>
-
-              <form onSubmit={handleVerifyOtp} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary, #94a3b8)', display: 'block', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                    6-Digit Security OTP
-                  </label>
-                  <input 
-                    type="text" 
-                    value={otp} 
-                    onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="• • • • • •" 
-                    required
-                    style={{ 
-                      width: '100%', 
-                      padding: '14px', 
-                      borderRadius: 14, 
-                      border: '1.5px solid rgba(255, 255, 255, 0.12)', 
-                      background: 'var(--bg-input, #0b1120)', 
-                      color: 'var(--text-primary, #ffffff)', 
-                      fontSize: 22, 
-                      outline: 'none', 
-                      boxSizing: 'border-box', 
-                      letterSpacing: '8px', 
-                      textAlign: 'center',
-                      fontFamily: "'Outfit', monospace"
-                    }}
-                    onFocus={e => e.target.style.borderColor = '#06b6d4'}
-                    onBlur={e => e.target.style.borderColor = 'rgba(255, 255, 255, 0.12)'} 
-                  />
-                </div>
-
-                <button 
-                  type="submit" 
-                  disabled={loading || otp.length !== 6}
-                  style={{ 
-                    width: '100%', 
-                    padding: '14px', 
-                    borderRadius: 14, 
-                    border: 'none', 
-                    cursor: (loading || otp.length !== 6) ? 'not-allowed' : 'pointer', 
-                    fontSize: 15, 
-                    fontWeight: 800, 
-                    color: '#ffffff', 
-                    background: 'linear-gradient(135deg, #4f46e5, #06b6d4)', 
-                    boxShadow: '0 8px 24px rgba(79, 70, 229, 0.35)', 
-                    opacity: (loading || otp.length !== 6) ? 0.65 : 1, 
-                    transition: 'all 0.2s', 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    justifyContent: 'center', 
-                    gap: 8 
-                  }}
-                >
-                  {loading ? <Loader2 size={18} className="animate-spin" /> : <CheckCircle2 size={18} />}
-                  <span>{loading ? 'Verifying...' : 'Verify & Sign In'}</span>
-                </button>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
-                  <button 
-                    type="button" 
-                    onClick={() => setRequireOtp(false)} 
-                    disabled={loading} 
-                    style={{ background: 'transparent', border: 'none', color: 'var(--text-tertiary, #64748b)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
-                  >
-                    Cancel
-                  </button>
-                  <button 
-                    type="button" 
-                    onClick={handleForceLogout} 
-                    disabled={loading} 
-                    style={{ background: 'transparent', border: 'none', color: '#06b6d4', fontSize: 13, fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer' }}
-                  >
-                    {loading ? 'Sending...' : 'Resend Code'}
-                  </button>
-                </div>
-              </form>
-            </div>
-
-          /* ── State 2: Device Limit Screen ── */
-          ) : limitReached ? (
-            <div style={{ background: 'var(--bg-card, #131b2e)', border: '1px solid rgba(248, 113, 113, 0.25)', borderRadius: 24, padding: 28, boxShadow: 'var(--shadow-card)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14, color: '#f87171' }}>
-                <ShieldAlert size={26} />
-                <h3 style={{ margin: 0, fontSize: 20, fontWeight: 900, fontFamily: "'Outfit', sans-serif", color: '#ffffff' }}>
-                  Device Limit Reached
-                </h3>
-              </div>
-              <p style={{ color: 'var(--text-secondary, #94a3b8)', fontSize: 13, marginBottom: 20, lineHeight: 1.5 }}>
-                Your current plan permits up to <strong>{deviceLimit}</strong> simultaneous session(s). Select at least <strong>{Math.max(1, activeSessions.length - deviceLimit + 1)}</strong> session(s) to log out and proceed.
-              </p>
-              
-              <div style={{ border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: 16, overflow: 'hidden', marginBottom: 20 }}>
-                <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '10px 16px', borderBottom: '1px solid rgba(255, 255, 255, 0.06)', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary, #94a3b8)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>Logged-in Devices ({activeSessions.length})</span>
-                  <button
-                    type="button"
-                    onClick={toggleSelectAll}
-                    style={{ background: 'none', border: 'none', color: '#06b6d4', fontSize: 12, fontWeight: 700, cursor: 'pointer', padding: 0 }}
-                  >
-                    {selectedSessions.length === activeSessions.length && activeSessions.length > 0 ? 'Deselect All' : 'Select All'}
-                  </button>
-                </div>
-
-                <div style={{ maxHeight: 220, overflowY: 'auto' }}>
-                  {activeSessions.map((session, i) => {
-                    const isSelected = selectedSessions.includes(session._id)
-                    return (
-                      <div 
-                        key={session._id || i} 
-                        onClick={() => toggleSession(session._id)} 
-                        style={{ 
-                          padding: '12px 16px', 
-                          borderBottom: i === activeSessions.length - 1 ? 'none' : '1px solid rgba(255, 255, 255, 0.06)', 
-                          display: 'flex', 
-                          alignItems: 'center', 
-                          gap: 12, 
-                          background: isSelected ? 'rgba(248, 113, 113, 0.08)' : 'transparent', 
-                          cursor: 'pointer', 
-                          transition: 'all 0.15s ease' 
-                        }}
-                      >
-                        <div style={{ width: 18, height: 18, borderRadius: 5, border: `1.5px solid ${isSelected ? '#f87171' : 'rgba(255, 255, 255, 0.25)'}`, background: isSelected ? '#f87171' : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: '#ffffff' }}>
-                          {isSelected && <CheckCircle2 size={14} />}
-                        </div>
-                        <div style={{ width: 36, height: 36, borderRadius: 10, background: 'rgba(255, 255, 255, 0.05)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: isSelected ? '#f87171' : 'var(--text-tertiary, #94a3b8)', flexShrink: 0 }}>
-                          {getDeviceIcon(session.device_info)}
-                        </div>
-                        <div style={{ overflow: 'hidden', flex: 1 }}>
-                          <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: isSelected ? '#ffffff' : 'var(--text-primary, #ffffff)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {session.device_info || 'Active Session'}
-                          </p>
-                          <p style={{ margin: '2px 0 0', fontSize: 11, color: 'var(--text-tertiary, #64748b)' }}>
-                            Last seen: {new Date(session.last_active).toLocaleDateString()}
-                          </p>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-              
-              <button
-                onClick={handleForceLogout}
-                disabled={loading || selectedSessions.length < Math.min(activeSessions.length, Math.max(1, activeSessions.length - deviceLimit + 1))}
-                style={{
-                  width: '100%', 
-                  padding: '14px', 
-                  borderRadius: 14, 
-                  border: 'none',
-                  background: (selectedSessions.length >= Math.min(activeSessions.length, Math.max(1, activeSessions.length - deviceLimit + 1))) ? 'linear-gradient(135deg, #ef4444, #dc2626)' : 'rgba(255, 255, 255, 0.08)',
-                  color: '#ffffff',
-                  fontSize: 14, 
-                  fontWeight: 800,
-                  cursor: (loading || selectedSessions.length < Math.min(activeSessions.length, Math.max(1, activeSessions.length - deviceLimit + 1))) ? 'not-allowed' : 'pointer',
-                  opacity: loading ? 0.7 : 1, 
-                  transition: 'all 0.2s',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8
-                }}
-              >
-                {loading ? <Loader2 size={18} className="animate-spin" /> : <LogOut size={18} />}
-                <span>Log Out Selected ({selectedSessions.length}) & Continue</span>
-              </button>
-
-              <button 
-                type="button" 
-                onClick={() => { setLimitReached(false); setSelectedSessions([]) }} 
-                disabled={loading} 
-                style={{ width: '100%', padding: '12px', background: 'transparent', border: 'none', color: 'var(--text-tertiary, #94a3b8)', fontSize: 13, fontWeight: 600, cursor: 'pointer', marginTop: 8 }}
-              >
-                Cancel
-              </button>
-            </div>
-
-          /* ── State 3: Standard Login Form ── */
-          ) : (
-            <div style={{ background: 'var(--bg-card, #131b2e)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: 24, padding: 32, boxShadow: 'var(--shadow-card)' }}>
+          {/* ── Login Form Card ── */}
+          <div style={{ background: 'var(--bg-card, #131b2e)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: 24, padding: 32, boxShadow: 'var(--shadow-card)' }}>
               <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
                 
                 {/* Email Field */}
@@ -575,7 +304,6 @@ const OwnerLogin = () => {
                 </button>
               </div>
             </div>
-          )}
 
           {/* Registration Link */}
           <div style={{ marginTop: 22, textAlign: 'center' }}>

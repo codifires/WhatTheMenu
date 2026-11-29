@@ -69,10 +69,10 @@ const CustomerLayout = ({ children }) => {
   ]
 
   // Safe bottom padding so sticky bottom summaries and bottom nav NEVER cover content
-  const bottomPadding = isCheckout ? 20 : (!isCart && totalItems > 0 ? 168 : 100)
+  const bottomPadding = isCheckout ? 20 : (!isCart && totalItems > 0 ? 175 : 105)
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--bg-main)', color: 'var(--text-primary)', paddingBottom: bottomPadding, maxWidth: 500, margin: '0 auto', position: 'relative', fontFamily: "'Inter', sans-serif" }}>
+    <div style={{ minHeight: '100vh', background: 'var(--bg-main)', color: 'var(--text-primary)', paddingBottom: bottomPadding, maxWidth: 640, margin: '0 auto', position: 'relative', fontFamily: "'Inter', sans-serif", overflowX: 'hidden' }}>
       
       {/* Content Area */}
       {children}
@@ -88,17 +88,17 @@ const CustomerLayout = ({ children }) => {
             onKeyDown={(e) => { if (e.key === 'Enter') navigate(`/${id}/menu/cart`) }}
             style={{ 
               pointerEvents: 'auto',
-              background: 'var(--accent-gradient)',
-              color: 'var(--accent-text, #ffffff)',
+              background: 'linear-gradient(135deg, #E87536 0%, #EA580C 100%)',
+              color: '#ffffff',
               borderRadius: 30,
               padding: '8px 18px 8px 8px',
               display: 'flex',
               alignItems: 'center',
               gap: 12,
               cursor: 'pointer',
-              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.18), var(--accent-shadow)',
+              boxShadow: '0 8px 24px rgba(232, 117, 54, 0.32)',
               width: '100%',
-              maxWidth: 440,
+              maxWidth: 580,
               animation: 'slideUpCart 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
               transition: 'transform 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
             }}
@@ -125,7 +125,7 @@ const CustomerLayout = ({ children }) => {
             </div>
             
             {/* View Cart Action Pill */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4, background: '#ffffff', color: 'var(--accent-primary, #ea580c)', padding: '6px 14px', borderRadius: 20, fontSize: 12, fontWeight: 800, flexShrink: 0, boxShadow: '0 2px 6px rgba(0,0,0,0.1)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, background: '#ffffff', color: '#E87536', padding: '6px 14px', borderRadius: 20, fontSize: 12, fontWeight: 800, flexShrink: 0, boxShadow: '0 2px 6px rgba(0,0,0,0.1)' }}>
               <span>View Cart</span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                 <polyline points="9 18 15 12 9 6"></polyline>
@@ -139,7 +139,7 @@ const CustomerLayout = ({ children }) => {
       {!isCheckout && (
         <nav style={{ position: 'fixed', bottom: 16, left: 16, right: 16, zIndex: 100, display: 'flex', justifyContent: 'center' }}>
           <div style={{
-            width: '100%', maxWidth: 440, background: 'var(--nav-bg)', backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)',
+            width: '100%', maxWidth: 580, background: 'var(--nav-bg)', backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)',
             borderRadius: 24, border: '1px solid var(--nav-border)', boxShadow: 'var(--nav-shadow)',
             padding: '6px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between'
           }}>
@@ -152,8 +152,8 @@ const CustomerLayout = ({ children }) => {
                   display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '6px 6px', borderRadius: 16,
                   textDecoration: 'none', transition: 'all 0.2s ease', position: 'relative', minHeight: 44, justifyContent: 'center',
                   flex: 1, minWidth: 0,
-                  color: isActive ? 'var(--accent-primary)' : 'var(--text-tertiary)',
-                  background: isActive ? 'var(--accent-bg-subtle)' : 'transparent',
+                  color: isActive ? '#E87536' : 'var(--text-tertiary)',
+                  background: isActive ? 'rgba(232, 117, 54, 0.1)' : 'transparent',
                 })}
               >
                 <div style={{ position: 'relative' }}>

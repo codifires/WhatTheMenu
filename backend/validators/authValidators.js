@@ -8,13 +8,7 @@ const loginValidator = [
       .normalizeEmail(),
     body('password')
       .isString().withMessage('Password must be a string')
-      .isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
-    body('forceLogout')
-      .optional()
-      .isBoolean().withMessage('forceLogout must be a boolean'),
-    body('logoutSessionIds')
-      .optional()
-      .isArray().withMessage('logoutSessionIds must be an array')
+      .isLength({ min: 6 }).withMessage('Password must be at least 6 characters')
   ]),
   validate
 ];
@@ -69,26 +63,6 @@ const setPasswordValidator = [
   validate
 ];
 
-const verifyLoginOtpValidator = [
-  checkExact([
-    body('email')
-      .isEmail().withMessage('Valid email is required')
-      .normalizeEmail(),
-    body('otp')
-      .isString().withMessage('OTP must be a string')
-      .trim()
-      .isLength({ min: 6, max: 6 }).withMessage('OTP must be exactly 6 digits')
-      .isNumeric().withMessage('OTP must be numeric'),
-    body('forceLogout')
-      .optional()
-      .isBoolean().withMessage('forceLogout must be a boolean'),
-    body('logoutSessionIds')
-      .optional()
-      .isArray().withMessage('logoutSessionIds must be an array')
-  ]),
-  validate
-];
-
 const checkAvailabilityValidator = [
   checkExact([
     body('email')
@@ -109,6 +83,5 @@ module.exports = {
   registerValidator,
   forgotPasswordValidator,
   setPasswordValidator,
-  verifyLoginOtpValidator,
   checkAvailabilityValidator
 };
