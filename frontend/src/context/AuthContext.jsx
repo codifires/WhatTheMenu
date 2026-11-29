@@ -35,22 +35,37 @@ export const AuthProvider = ({ children }) => {
 
   const login = async (email, password) => {
     const res = await authAPI.login({ email, password })
-    const { token } = res.data.data
-    localStorage.setItem('token', token)
+    const { token, user: loginUser } = res.data?.data || {}
     
-    // Immediately fetch the fully hydrated user object from /api/auth/me
-    const fullUser = await refreshUser()
-    return fullUser
+    if (token) {
+      localStorage.setItem('token', token)
+    }
+    if (loginUser) {
+      setUser(loginUser)
+      localStorage.setItem('user', JSON.stringify(loginUser))
+    }
+    
+    // Attempt to enrich with full profile from /api/auth/me (logo, address, etc.)
+    try {
+      const fullUser = await refreshUser()
+      return fullUser || loginUser
+    } catch {
+      return loginUser
+    }
   }
 
   const refreshUser = async () => {
     try {
       const res = await authAPI.getMe()
-      setUser(res.data.data)
-      localStorage.setItem('user', JSON.stringify(res.data.data))
-      return res.data.data
+      if (res.data?.data) {
+        setUser(res.data.data)
+        localStorage.setItem('user', JSON.stringify(res.data.data))
+        return res.data.data
+      }
+      return null
     } catch (err) {
-      console.error('Failed to refresh user auth state:', err)
+      console.warn('Failed to refresh user auth state:', err?.message || err)
+      return null
     }
   }
 

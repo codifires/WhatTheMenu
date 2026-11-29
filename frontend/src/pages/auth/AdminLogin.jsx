@@ -21,6 +21,10 @@ const AdminLogin = () => {
     setLoading(true)
     try {
       const user = await login(email, password)
+      if (!user) {
+        toast.error('Login failed: Invalid server response')
+        return
+      }
       if (user.role !== 'superadmin') {
         toast.error('Access denied. This portal is for Super Admins only.')
         localStorage.removeItem('token')
@@ -30,7 +34,11 @@ const AdminLogin = () => {
       toast.success(`Welcome back, ${user.name}!`)
       navigate('/admin')
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Login failed')
+      const errorMsg = error.response?.data?.message || 
+        (error.message === 'Network Error' 
+          ? 'Cannot connect to server. Please check your network connection or API URL.' 
+          : (error.message || 'Login failed'))
+      toast.error(errorMsg)
     } finally {
       setLoading(false)
     }

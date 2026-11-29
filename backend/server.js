@@ -17,6 +17,10 @@ dotenv.config();
 // Connect to database
 connectDB();
 
+// Initialize Demo Café if missing (supports quick testing and evaluation)
+const ensureDemoCafe = require('./utils/ensureDemoCafe');
+ensureDemoCafe();
+
 const app = express();
 app.disable('x-powered-by'); // Prevent Express signature leakage
 // Configure Express proxy trust strictly to prevent client-controlled forwarding header spoofing
@@ -104,7 +108,20 @@ const corsOriginChecker = (origin, callback) => {
 
   const cleanOrigin = origin.trim().replace(/\/$/, '');
 
-  if (allowedOriginsSet.has(cleanOrigin)) {
+  // 1. Exact match in configured allowed origins
+  if (allowedOriginsSet.has(cleanOrigin) || allowedOriginsSet.has('*')) {
+    return callback(null, true);
+  }
+
+  // 2. Local network IP testing (e.g., testing on mobile device over Wi-Fi)
+  if (process.env.NODE_ENV !== 'production') {
+    if (/^http:\/\/(192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/.test(cleanOrigin)) {
+      return callback(null, true);
+    }
+  }
+
+  // 3. Approved cloud production deployment domains (Vercel & Render)
+  if (/^https:\/\/.*\.vercel\.app$/.test(cleanOrigin) || /^https:\/\/.*\.onrender\.com$/.test(cleanOrigin)) {
     return callback(null, true);
   }
 

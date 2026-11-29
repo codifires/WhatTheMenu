@@ -221,7 +221,15 @@ const login = async (req, res, next) => {
 
       user.active_sessions.push({ token, device_info, last_active: Date.now() });
       user.markModified('active_sessions');
-      await user.save({ validateBeforeSave: false });
+      try {
+        await user.save({ validateBeforeSave: false });
+      } catch (saveErr) {
+        logger.warn('Failed to persist active session on login, updating via updateOne: ' + saveErr.message);
+        await Cafe.updateOne(
+          { _id: user._id },
+          { $push: { active_sessions: { token, device_info, last_active: new Date() } } }
+        ).catch(() => {});
+      }
 
       return res.json({
         success: true,
