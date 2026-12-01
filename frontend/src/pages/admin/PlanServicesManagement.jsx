@@ -109,19 +109,19 @@ export default function PlanServicesManagement() {
   }
 
   const FeatureSection = ({ title, desc, icon: Icon, plan, features, badge }) => (
-    <div className={`p-6 sm:p-7 rounded-3xl border shadow-sm flex flex-col justify-between ${
+    <div className={`min-w-0 p-5 sm:p-7 rounded-3xl border shadow-sm flex flex-col justify-between ${
       badge ? 'bg-gradient-to-b from-indigo-950/20 to-[var(--bg-card)] border-indigo-500/40' : 'bg-[var(--bg-card)] border-[var(--border-medium)]'
     }`}>
-      <div>
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-3">
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className={`w-10 h-10 flex-shrink-0 rounded-xl flex items-center justify-center ${
               badge ? 'bg-indigo-500/20 text-indigo-400' : 'bg-[var(--bg-input)] text-[var(--text-secondary)]'
             }`}>
               <Icon className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="font-bold text-base font-heading text-[var(--text-primary)]">
+            <div className="min-w-0">
+              <h3 className="font-bold text-base font-heading text-[var(--text-primary)] truncate">
                 {title}
               </h3>
               <p className="text-xs text-[var(--text-secondary)]">{desc}</p>
@@ -131,7 +131,7 @@ export default function PlanServicesManagement() {
           <button
             type="button"
             onClick={() => addFeature(plan)}
-            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors flex items-center gap-1 shadow-sm"
+            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors flex items-center gap-1 shadow-sm flex-shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Perk</span>
@@ -140,8 +140,8 @@ export default function PlanServicesManagement() {
 
         <div className="space-y-2.5 my-4">
           {features.map((feat, idx) => (
-            <div key={idx} className="flex items-center gap-2">
-              <span className="w-6 text-center text-xs text-[var(--text-tertiary)] font-bold">
+            <div key={idx} className="flex items-center gap-2 min-w-0">
+              <span className="w-5 flex-shrink-0 text-center text-xs text-[var(--text-tertiary)] font-bold">
                 {idx + 1}.
               </span>
               <input
@@ -149,12 +149,12 @@ export default function PlanServicesManagement() {
                 value={feat}
                 onChange={e => updateFeature(plan, idx, e.target.value)}
                 placeholder="e.g. Real-time Kitchen Orders"
-                className="flex-1 px-3 py-2 bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl text-xs text-[var(--text-primary)] focus:outline-none focus:border-indigo-500"
+                className="flex-1 min-w-0 w-full px-3 py-2 bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl text-xs text-[var(--text-primary)] focus:outline-none focus:border-indigo-500"
               />
               <button
                 type="button"
                 onClick={() => removeFeature(plan, idx)}
-                className="p-2 rounded-xl text-[var(--text-tertiary)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                className="p-2 flex-shrink-0 rounded-xl text-[var(--text-tertiary)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
                 title="Remove perk"
               >
                 <Trash2 className="w-4 h-4" />
@@ -194,7 +194,7 @@ export default function PlanServicesManagement() {
       </div>
 
       {/* ── 3 Column Feature Lists ── */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <FeatureSection
           title="Starter Tier"
           desc="Kiosk pilot & trial tier"

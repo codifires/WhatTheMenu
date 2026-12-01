@@ -279,7 +279,7 @@ function ScheduleHoursPicker({ value, onChange }) {
           </div>
 
           {!is24x7 && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: 14 }}>
               {/* Start Day */}
               <div>
                 <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: 6 }}>
@@ -550,7 +550,7 @@ const AdminSettings = () => {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }} className="settings-layout">
         
         {/* Sidebar tabs */}
-        <div style={{ width: '100%', maxWidth: 240, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ width: '100%', flexShrink: 0, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           {TABS.map(tab => {
             const Icon = tab.icon
             const isActive = activeTab === tab.id
@@ -582,7 +582,7 @@ const AdminSettings = () => {
         </div>
 
         {/* Content area */}
-        <div style={{ flex: 1, background: 'var(--bg-card)', border: '1px solid var(--border-medium)', borderRadius: 20, padding: '32px 28px', boxShadow: 'var(--shadow-card)' }}>
+        <div style={{ flex: 1, width: '100%', minWidth: 0, background: 'var(--bg-card)', border: '1px solid var(--border-medium)', borderRadius: 20, padding: 'clamp(16px, 3.5vw, 32px)', boxShadow: 'var(--shadow-card)' }}>
           
           {/* General Tab */}
           {activeTab === 'general' && (
@@ -596,7 +596,7 @@ const AdminSettings = () => {
                 </p>
               </div>
               
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0 20px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '0 20px' }}>
                 <InputField 
                   label="Platform Brand Name" 
                   value={form.platformName} 
@@ -617,7 +617,7 @@ const AdminSettings = () => {
                   <MessageSquare size={16} color="#c4b5fd" />
                   <span>Owner Support Channels</span>
                 </h3>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0 20px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '0 20px' }}>
                   <InputField 
                     label="Support WhatsApp (Direct wa.me)" 
                     value={form.supportWhatsapp} 
@@ -665,7 +665,7 @@ const AdminSettings = () => {
                 </p>
               </div>
               
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0 20px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '0 20px' }}>
                 <InputField 
                   label="Trial Duration" 
                   type="number" 
@@ -709,7 +709,7 @@ const AdminSettings = () => {
                   <span>Monthly Subscription Tier Prices</span>
                 </h3>
                 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0 20px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '0 20px' }}>
                   <InputField 
                     label="Starter Plan (Monthly)" 
                     type="number" 
@@ -736,7 +736,7 @@ const AdminSettings = () => {
                   />
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0 20px', marginTop: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '0 20px', marginTop: 8 }}>
                   <InputField 
                     label="Yearly Discount Percentage (%)" 
                     type="number" 

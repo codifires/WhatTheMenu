@@ -286,14 +286,14 @@ const QRCodePage = () => {
       {/* Main Grid: Controls on Left, Standee Preview on Right */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left Column: QR Config & Actions */}
-        <div className="lg:col-span-6 space-y-6">
+        <div className="lg:col-span-6 min-w-0 space-y-6">
           {/* Tab Selection */}
           <div className="bg-[var(--bg-card)] border border-[var(--border-medium)] rounded-2xl p-5 shadow-sm space-y-4">
             <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-secondary)]">
               1. Choose Standee Type
             </h2>
             
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => setSelectedTab('general')}
@@ -413,8 +413,8 @@ const QRCodePage = () => {
         </div>
 
         {/* Right Column: Live Table Standee Preview */}
-        <div className="lg:col-span-6 flex flex-col items-center">
-          <div className="w-full max-w-sm rounded-3xl bg-white text-slate-900 p-8 shadow-2xl border-4 border-slate-900 text-center relative overflow-hidden transition-all duration-300">
+        <div className="lg:col-span-6 min-w-0 flex flex-col items-center">
+          <div className="w-full max-w-sm rounded-3xl bg-white text-slate-900 p-5 sm:p-8 shadow-2xl border-4 border-slate-900 text-center relative overflow-hidden transition-all duration-300">
             {/* Top Brand Accent */}
             <div className="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center mx-auto mb-3 shadow-md">
               <UtensilsCrossed className="w-6 h-6" />

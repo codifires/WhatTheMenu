@@ -67,7 +67,7 @@ const OwnerLogin = () => {
         }} 
       >
         {/* Ambient Glow */}
-        <div style={{ position: 'absolute', top: '-10%', left: '-10%', width: 400, height: 400, background: 'radial-gradient(circle, rgba(99, 102, 241, 0.15) 0%, transparent 70%)', filter: 'blur(50px)', pointerEvents: 'none' }} />
+        <div aria-hidden="true" style={{ position: 'absolute', top: '-10%', left: '-10%', width: 400, height: 400, background: 'radial-gradient(circle, rgba(99, 102, 241, 0.15) 0%, transparent 70%)', filter: 'blur(50px)', pointerEvents: 'none' }} />
 
         {/* Top Logo */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, position: 'relative', zIndex: 1 }}>
@@ -115,10 +115,10 @@ const OwnerLogin = () => {
       </div>
 
       {/* ── Right Form Container ── */}
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '32px 24px', position: 'relative' }}>
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '32px 24px', position: 'relative', overflow: 'hidden' }}>
         
         {/* Ambient Center Glow */}
-        <div style={{ position: 'fixed', top: '40%', left: '60%', transform: 'translate(-50%, -50%)', width: 450, height: 450, background: 'radial-gradient(circle, rgba(79, 70, 229, 0.08) 0%, transparent 70%)', pointerEvents: 'none', zIndex: 0 }} />
+        <div aria-hidden="true" style={{ position: 'fixed', top: '40%', left: '60%', transform: 'translate(-50%, -50%)', width: 'min(450px, 100%)', height: 450, background: 'radial-gradient(circle, rgba(79, 70, 229, 0.08) 0%, transparent 70%)', pointerEvents: 'none', zIndex: 0 }} />
 
         <div style={{ width: '100%', maxWidth: 440, position: 'relative', zIndex: 1 }}>
           

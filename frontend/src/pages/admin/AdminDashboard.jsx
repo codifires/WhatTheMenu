@@ -146,7 +146,7 @@ export default function AdminDashboard() {
       {/* ── Mid Section: Recent Cafés + Quick Actions & Health ── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Recent Cafés List (8 cols) */}
-        <div className="lg:col-span-8 rounded-3xl bg-[var(--bg-card)] border border-[var(--border-medium)] overflow-hidden shadow-sm">
+        <div className="lg:col-span-8 min-w-0 rounded-3xl bg-[var(--bg-card)] border border-[var(--border-medium)] overflow-hidden shadow-sm">
           <div className="p-5 border-b border-[var(--border-medium)] flex items-center justify-between bg-[var(--bg-input)]/50">
             <div>
               <h2 className="font-bold text-base font-heading text-[var(--text-primary)]">
@@ -214,7 +214,7 @@ export default function AdminDashboard() {
         </div>
 
         {/* Quick Actions & Platform Health (4 cols) */}
-        <div className="lg:col-span-4 space-y-6">
+        <div className="lg:col-span-4 min-w-0 space-y-6">
           {/* Action Grid */}
           <div className="p-5 rounded-3xl bg-[var(--bg-card)] border border-[var(--border-medium)] shadow-sm space-y-4">
             <h3 className="font-bold text-sm uppercase tracking-wider text-[var(--text-secondary)]">

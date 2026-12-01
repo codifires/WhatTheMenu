@@ -162,7 +162,7 @@ const FeedbackPage = () => {
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
           <button
             onClick={() => setSelectedRatingFilter('all')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap flex-shrink-0 transition-all ${
               selectedRatingFilter === 'all'
                 ? 'bg-indigo-600 text-white'
                 : 'bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-medium)]'
@@ -172,7 +172,7 @@ const FeedbackPage = () => {
           </button>
           <button
             onClick={() => setSelectedRatingFilter('5')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap flex-shrink-0 transition-all ${
               selectedRatingFilter === '5'
                 ? 'bg-indigo-600 text-white'
                 : 'bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-medium)]'
@@ -182,7 +182,7 @@ const FeedbackPage = () => {
           </button>
           <button
             onClick={() => setSelectedRatingFilter('4')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap flex-shrink-0 transition-all ${
               selectedRatingFilter === '4'
                 ? 'bg-indigo-600 text-white'
                 : 'bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-medium)]'
@@ -192,7 +192,7 @@ const FeedbackPage = () => {
           </button>
           <button
             onClick={() => setSelectedRatingFilter('critical')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap flex-shrink-0 transition-all ${
               selectedRatingFilter === 'critical'
                 ? 'bg-rose-600 text-white'
                 : 'bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-rose-400 border border-[var(--border-medium)]'
@@ -202,7 +202,7 @@ const FeedbackPage = () => {
           </button>
         </div>
 
-        <div className="relative min-w-[220px]">
+        <div className="relative w-full sm:w-auto sm:min-w-[220px]">
           <Search className="w-4 h-4 text-[var(--text-tertiary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"

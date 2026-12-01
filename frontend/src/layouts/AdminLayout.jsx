@@ -127,19 +127,21 @@ const AdminLayout = ({ children }) => {
   const pageTitle = currentRoute?.label || 'Super Admin'
 
   return (
-    <div className="min-h-screen bg-[var(--bg-shell)] text-[var(--text-primary)] flex font-sans">
+    <div className="min-h-screen bg-[var(--bg-shell)] text-[var(--text-primary)] flex font-sans w-full max-w-full overflow-x-clip">
       {/* Mobile Drawer Overlay */}
       {sidebarOpen && (
         <div
           onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm lg:hidden animate-fadeIn"
+          style={{ backdropFilter: 'blur(4px)' }}
+          className="fixed inset-0 z-40 bg-black/60 lg:hidden animate-fadeIn"
         />
       )}
 
       {/* Mobile Drawer */}
       <div
-        className={`fixed inset-y-0 left-0 z-50 w-72 lg:hidden transform transition-transform duration-300 ease-in-out ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+        aria-hidden={!sidebarOpen}
+        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] lg:hidden transform transition-all duration-300 ease-in-out ${
+          sidebarOpen ? 'translate-x-0 visible pointer-events-auto' : '-translate-x-full invisible pointer-events-none'
         }`}
       >
         <SidebarContent user={user} onLogout={handleLogout} onClose={() => setSidebarOpen(false)} />
@@ -153,24 +155,25 @@ const AdminLayout = ({ children }) => {
       {/* Main Content Viewport */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Topbar */}
-        <header className="h-16 border-b border-[var(--border-medium)] bg-[var(--bg-shell)]/80 backdrop-blur-xl px-4 sm:px-8 flex items-center justify-between sticky top-0 z-20">
-          <div className="flex items-center gap-3">
+        <header className="h-16 border-b border-[var(--border-medium)] bg-[var(--bg-shell)]/80 backdrop-blur-xl px-3 sm:px-8 flex items-center justify-between gap-2 sticky top-0 z-20">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               onClick={() => setSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border-medium)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              aria-label="Open menu"
+              className="lg:hidden p-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border-medium)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex-shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
 
             {/* Breadcrumb */}
-            <div className="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)]">
-              <span>Super Admin</span>
-              <ChevronRight className="w-3 h-3 text-[var(--text-tertiary)]" />
-              <span className="font-semibold text-[var(--text-primary)]">{pageTitle}</span>
+            <div className="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)] min-w-0 overflow-hidden">
+              <span className="hidden sm:inline whitespace-nowrap">Super Admin</span>
+              <ChevronRight className="hidden sm:inline w-3 h-3 text-[var(--text-tertiary)] flex-shrink-0" />
+              <span className="font-semibold text-[var(--text-primary)] truncate">{pageTitle}</span>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
             <ThemeToggle />
             <NotificationBell role="admin" />
             <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white font-bold text-xs flex items-center justify-center shadow-sm">

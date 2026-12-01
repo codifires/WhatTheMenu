@@ -270,9 +270,9 @@ export default function OrderManagement() {
         marginBottom: 24
       }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h1 style={{
-              fontSize: 26,
+              fontSize: 'clamp(20px, 5vw, 26px)',
               fontWeight: 800,
               fontFamily: "'Outfit', sans-serif",
               color: 'var(--text-primary)',
@@ -365,13 +365,14 @@ export default function OrderManagement() {
         marginBottom: 20
       }}>
         {/* Status Filter Pills */}
-        <div style={{
+        <div className="scrollbar-none" style={{
           display: 'flex',
           gap: 8,
           overflowX: 'auto',
           paddingBottom: 4,
           scrollbarWidth: 'none',
-          flex: 1
+          flex: '1 1 280px',
+          minWidth: 0
         }}>
           {[
             { id: 'all', label: 'All Live', count: counts.all },
@@ -418,8 +419,10 @@ export default function OrderManagement() {
         {/* Quick Search */}
         <div style={{
           position: 'relative',
-          minWidth: 240,
-          flexShrink: 0
+          minWidth: 0,
+          flex: '1 1 220px',
+          width: '100%',
+          maxWidth: '100%'
         }}>
           <Search size={15} color="var(--text-tertiary)" style={{ position: 'absolute', left: 12, top: 12 }} />
           <input
@@ -446,7 +449,7 @@ export default function OrderManagement() {
 
       {/* ─── 3. Orders Grid ─── */}
       {loading ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 16 }}>
           {[...Array(6)].map((_, i) => (
             <div
               key={i}
@@ -461,7 +464,7 @@ export default function OrderManagement() {
           ))}
         </div>
       ) : filteredOrders.length > 0 ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 18 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 18 }}>
           {filteredOrders.map(order => {
             const sc = STATUS_CONFIG[order.order_status] || STATUS_CONFIG.new
             const isPaid = order.payment_status === 'received' || order.payment_status === 'completed'

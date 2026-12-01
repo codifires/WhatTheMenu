@@ -232,7 +232,7 @@ export default function OwnerSettings() {
       {/* ── Main Layout: Sidebar Tabs + Content Panel ── */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
         {/* Sidebar Nav */}
-        <div className="md:col-span-3 flex md:flex-col gap-2 overflow-x-auto pb-2 md:pb-0 scrollbar-none">
+        <div className="md:col-span-3 min-w-0 flex md:flex-col gap-2 overflow-x-auto pb-2 md:pb-0 scrollbar-none">
           {TABS.map(tab => {
             const TabIcon = tab.icon
             const isActive = activeTab === tab.id
@@ -254,7 +254,7 @@ export default function OwnerSettings() {
         </div>
 
         {/* Content Area */}
-        <div className="md:col-span-9 bg-[var(--bg-card)] border border-[var(--border-medium)] rounded-3xl p-6 sm:p-8 shadow-sm">
+        <div className="md:col-span-9 min-w-0 bg-[var(--bg-card)] border border-[var(--border-medium)] rounded-3xl p-4 sm:p-8 shadow-sm">
           {/* TAB 1: Profile */}
           {activeTab === 'profile' && (
             <div className="space-y-6 animate-fadeIn">
@@ -341,20 +341,22 @@ export default function OwnerSettings() {
                 <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   Custom Digital Menu URL Slug
                 </label>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-[var(--text-secondary)] font-mono">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                  <span className="text-xs text-[var(--text-secondary)] font-mono break-all">
                     {window.location.origin}/
                   </span>
-                  <input
-                    type="text"
-                    value={form.slug}
-                    onChange={e => setForm({ ...form, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') })}
-                    placeholder="my-cafe-name"
-                    className="flex-1 px-3 py-1.5 bg-[var(--bg-card)] border border-[var(--border-medium)] rounded-xl text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:border-indigo-500"
-                  />
-                  <span className="text-xs text-[var(--text-secondary)] font-mono">
-                    /menu
-                  </span>
+                  <div className="flex items-center gap-2 flex-1 min-w-[160px]">
+                    <input
+                      type="text"
+                      value={form.slug}
+                      onChange={e => setForm({ ...form, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') })}
+                      placeholder="my-cafe-name"
+                      className="flex-1 min-w-0 w-full px-3 py-1.5 bg-[var(--bg-card)] border border-[var(--border-medium)] rounded-xl text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:border-indigo-500"
+                    />
+                    <span className="text-xs text-[var(--text-secondary)] font-mono flex-shrink-0">
+                      /menu
+                    </span>
+                  </div>
                 </div>
                 <p className="text-[11px] text-[var(--text-tertiary)]">
                   Warning: Changing this slug will update your menu link. Ensure you reprint QR table standees if modified.

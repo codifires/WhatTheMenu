@@ -646,12 +646,12 @@ export default function LandingPage() {
         borderBottom: '1px solid var(--border-light)'
       }}>
         {/* Subtle Ambient Glow */}
-        <div style={{
+        <div aria-hidden="true" style={{
           position: 'absolute',
           top: '20%',
           left: '50%',
           transform: 'translate(-50%, -50%)',
-          width: 800,
+          width: 'min(800px, 100%)',
           height: 480,
           borderRadius: '50%',
           background: 'radial-gradient(ellipse, rgba(79, 70, 229, 0.15) 0%, transparent 70%)',
@@ -1193,7 +1193,7 @@ export default function LandingPage() {
                 {/* Orders Grid */}
                 <div style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
                   gap: 16
                 }}>
                   {demoOrders.map(order => (
@@ -1358,7 +1358,7 @@ export default function LandingPage() {
 
           <div style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
             gap: 28
           }}>
             {STEPS.map((step) => {
@@ -1482,7 +1482,7 @@ export default function LandingPage() {
 
           <div style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
             gap: 24
           }}>
             {FEATURES.map((feat) => {
@@ -1670,7 +1670,7 @@ export default function LandingPage() {
           {/* Pricing Cards Grid */}
           <div style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 272px), 1fr))',
             gap: 28,
             alignItems: 'stretch'
           }}>

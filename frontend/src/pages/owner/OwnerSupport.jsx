@@ -242,10 +242,10 @@ export default function OwnerSupport() {
       </div>
 
       {/* ── Tab Switcher ── */}
-      <div className="flex items-center gap-2 border-b border-[var(--border-medium)] pb-3">
+      <div className="flex items-center gap-2 border-b border-[var(--border-medium)] pb-3 overflow-x-auto scrollbar-none">
         <button
           onClick={() => setActiveTab('tickets')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+          className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap flex-shrink-0 transition-all ${
             activeTab === 'tickets'
               ? 'bg-indigo-600 text-white shadow-sm'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-[var(--bg-card)] border border-[var(--border-medium)]'
@@ -255,7 +255,7 @@ export default function OwnerSupport() {
         </button>
         <button
           onClick={() => setActiveTab('new_ticket')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+          className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap flex-shrink-0 transition-all ${
             activeTab === 'new_ticket'
               ? 'bg-indigo-600 text-white shadow-sm'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-[var(--bg-card)] border border-[var(--border-medium)]'
@@ -265,7 +265,7 @@ export default function OwnerSupport() {
         </button>
         <button
           onClick={() => setActiveTab('faqs')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+          className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap flex-shrink-0 transition-all ${
             activeTab === 'faqs'
               ? 'bg-indigo-600 text-white shadow-sm'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-[var(--bg-card)] border border-[var(--border-medium)]'

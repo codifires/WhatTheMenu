@@ -215,12 +215,13 @@ export default function NotificationBell({ role = 'owner' }) {
       {/* ── Dropdown Drawer ── */}
       {open && (
         <div
+          className="wtm-notif-dropdown"
           style={{
             position: 'absolute',
             top: 48,
             right: 0,
             width: 380,
-            maxWidth: 'calc(100vw - 32px)',
+            maxWidth: 'calc(100vw - 24px)',
             background: '#0b1120',
             border: '1px solid rgba(255, 255, 255, 0.12)',
             borderRadius: 18,
@@ -308,10 +309,12 @@ export default function NotificationBell({ role = 'owner' }) {
 
           {/* Filter Tabs */}
           <div
+            className="scrollbar-none"
             style={{
               display: 'flex',
               padding: '8px 12px',
               gap: 6,
+              overflowX: 'auto',
               borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
               background: 'rgba(0, 0, 0, 0.2)'
             }}
@@ -328,6 +331,8 @@ export default function NotificationBell({ role = 'owner' }) {
                   fontWeight: 600,
                   border: 'none',
                   cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
                   background: filter === t.id ? 'rgba(124, 58, 237, 0.25)' : 'transparent',
                   color: filter === t.id ? '#c4b5fd' : 'var(--text-secondary)',
                   transition: 'all 0.15s'
@@ -543,7 +548,7 @@ export default function NotificationBell({ role = 'owner' }) {
         </div>
       )}
 
-      {/* Pulse Keyframe Animation */}
+      {/* Pulse Keyframe Animation & Responsive Mobile Positioning */}
       <style>{`
         @keyframes pulseBadge {
           0% { transform: scale(1); }
@@ -553,6 +558,16 @@ export default function NotificationBell({ role = 'owner' }) {
         @keyframes fadeInSlide {
           from { opacity: 0; transform: translateY(-8px) scale(0.97); }
           to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @media (max-width: 640px) {
+          .wtm-notif-dropdown {
+            position: fixed !important;
+            top: 66px !important;
+            left: 12px !important;
+            right: 12px !important;
+            width: auto !important;
+            max-width: none !important;
+          }
         }
       `}</style>
     </div>

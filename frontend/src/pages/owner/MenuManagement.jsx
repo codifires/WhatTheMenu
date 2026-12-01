@@ -399,7 +399,7 @@ export default function MenuManagement() {
             marginBottom: 16
           }}>
             {/* Search Input */}
-            <div style={{ position: 'relative', minWidth: 260, flex: '1 1 260px' }}>
+            <div style={{ position: 'relative', minWidth: 0, flex: '1 1 220px', width: '100%' }}>
               <Search size={15} color="var(--text-tertiary)" style={{ position: 'absolute', left: 12, top: 12 }} />
               <input
                 type="text"
@@ -480,7 +480,7 @@ export default function MenuManagement() {
 
           {/* ─── 4. Product Cards Grid ─── */}
           {loading ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 18 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 18 }}>
               {[...Array(6)].map((_, i) => (
                 <div
                   key={i}
@@ -497,7 +497,7 @@ export default function MenuManagement() {
           ) : filteredItems.length > 0 ? (
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
               <SortableContext items={filteredItems.map(i => i._id)} strategy={rectSortingStrategy}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 18 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 18 }}>
                   {filteredItems.map((item, i) => (
                     <MenuItemCard 
                       key={item._id} 
@@ -654,13 +654,13 @@ export default function MenuManagement() {
         /* ─── 5. Categories Tab ─── */
         <>
           {loading ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: 16 }}>
               {[...Array(4)].map((_, i) => (
                 <div key={i} style={{ height: 90, borderRadius: 'var(--radius-lg)', background: 'var(--bg-card)', border: '1px solid var(--border-medium)', animation: 'pulse 1.5s ease infinite' }} />
               ))}
             </div>
           ) : categories.length > 0 ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: 16 }}>
               {categories.map(cat => (
                 <div
                   key={cat._id}

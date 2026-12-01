@@ -279,6 +279,9 @@ const OwnerLayout = ({ children }) => {
     <div style={{
       display: 'flex',
       minHeight: '100vh',
+      width: '100%',
+      maxWidth: '100%',
+      overflowX: 'clip',
       background: 'var(--bg-shell)',
       fontFamily: "'Inter', system-ui, sans-serif",
       color: 'var(--text-primary)'
@@ -300,17 +303,21 @@ const OwnerLayout = ({ children }) => {
       {/* Mobile Drawer Sidebar */}
       <aside
         className="owner-sidebar-mobile"
+        aria-hidden={!sidebarOpen}
         style={{
           position: 'fixed',
           top: 0,
           left: 0,
           bottom: 0,
           width: 270,
+          maxWidth: '85vw',
           zIndex: 300,
           background: 'var(--bg-sidebar)',
           borderRight: '1px solid var(--border-medium)',
           transform: sidebarOpen ? 'translateX(0)' : 'translateX(-100%)',
-          transition: 'transform 0.25s cubic-bezier(.4,0,.2,1)',
+          visibility: sidebarOpen ? 'visible' : 'hidden',
+          pointerEvents: sidebarOpen ? 'auto' : 'none',
+          transition: 'transform 0.25s cubic-bezier(.4,0,.2,1), visibility 0.25s',
           boxShadow: sidebarOpen ? '4px 0 24px rgba(0,0,0,0.5)' : 'none'
         }}
       >
@@ -350,14 +357,17 @@ const OwnerLayout = ({ children }) => {
       </aside>
 
       {/* Main App Content Area */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: '100vh' }}>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, width: '100%', minHeight: '100vh' }}>
         
         {/* Top Header Bar */}
-        <header style={{
+        <header className="owner-topbar" style={{
           height: 66,
+          width: '100%',
+          maxWidth: '100%',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          gap: 10,
           padding: '0 24px',
           background: 'var(--bg-topbar)',
           backdropFilter: 'blur(16px)',
@@ -368,7 +378,7 @@ const OwnerLayout = ({ children }) => {
           zIndex: 100
         }}>
           {/* Left: Mobile hamburger & Breadcrumb */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
             <button
               onClick={() => setSidebarOpen(true)}
               className="owner-hamburger"
@@ -378,28 +388,45 @@ const OwnerLayout = ({ children }) => {
                 border: '1px solid var(--border-medium)',
                 color: 'var(--text-primary)',
                 cursor: 'pointer',
-                padding: '6px 8px',
+                padding: '7px 8px',
                 borderRadius: 'var(--radius-sm)',
                 display: 'none',
-                alignItems: 'center'
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
               }}
             >
-              <Menu size={20} />
+              <Menu size={19} />
             </button>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 13, color: 'var(--text-tertiary)', fontWeight: 500 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden' }}>
+              <span className="owner-breadcrumb-cafe" style={{
+                fontSize: 13,
+                color: 'var(--text-tertiary)',
+                fontWeight: 500,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                maxWidth: 160
+              }}>
                 {user?.name || 'Café'}
               </span>
-              <ChevronRight size={14} color="var(--text-tertiary)" />
-              <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
+              <ChevronRight className="owner-breadcrumb-sep" size={14} color="var(--text-tertiary)" style={{ flexShrink: 0 }} />
+              <span style={{
+                fontSize: 14,
+                fontWeight: 700,
+                color: 'var(--text-primary)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis'
+              }}>
                 {pageTitle}
               </span>
             </div>
           </div>
 
-          {/* Center: Subscription Warning Pill */}
-          <div id="topbar-alert-portal" style={{ flex: 1, margin: '0 20px', display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
+          {/* Center: Subscription Warning Pill (Desktop Topbar) */}
+          <div id="topbar-alert-portal" className="owner-topbar-alerts" style={{ flex: '0 1 auto', display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
             {user?.subscription_status === 'expired' && (
               <div style={{
                 display: 'flex',
@@ -411,7 +438,8 @@ const OwnerLayout = ({ children }) => {
                 borderRadius: 'var(--radius-full)',
                 color: 'var(--danger-text)',
                 fontSize: 12,
-                fontWeight: 600
+                fontWeight: 600,
+                whiteSpace: 'nowrap'
               }}>
                 <AlertTriangle size={15} />
                 <span>Plan expired! QR menu disabled.</span>
@@ -431,7 +459,8 @@ const OwnerLayout = ({ children }) => {
                 borderRadius: 'var(--radius-full)',
                 color: '#fbbf24',
                 fontSize: 12,
-                fontWeight: 600
+                fontWeight: 600,
+                whiteSpace: 'nowrap'
               }}>
                 <AlertTriangle size={15} />
                 <span>{daysRemaining === 0 ? 'Expires today!' : `Expires in ${daysRemaining}d`}</span>
@@ -443,15 +472,17 @@ const OwnerLayout = ({ children }) => {
           </div>
 
           {/* Right Action Icons & Profile Menu */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="owner-topbar-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
             {/* View Live Customer Menu */}
             <Link
               to={`/${user?.id}/menu`}
               target="_blank"
               title="Open Live Diner Menu in New Tab"
+              className="owner-view-menu-btn"
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
+                justifyContent: 'center',
                 gap: 6,
                 padding: '7px 12px',
                 borderRadius: 'var(--radius-md)',
@@ -461,6 +492,8 @@ const OwnerLayout = ({ children }) => {
                 fontSize: 13,
                 fontWeight: 600,
                 textDecoration: 'none',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
                 transition: 'all 0.2s ease'
               }}
               onMouseEnter={e => {
@@ -506,10 +539,11 @@ const OwnerLayout = ({ children }) => {
             <div ref={profileRef} style={{ position: 'relative' }}>
               <button
                 onClick={() => setProfileOpen(!profileOpen)}
+                className="owner-profile-btn"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 8,
+                  gap: 6,
                   padding: '4px 8px 4px 4px',
                   borderRadius: 'var(--radius-full)',
                   background: 'var(--bg-card)',
@@ -545,6 +579,7 @@ const OwnerLayout = ({ children }) => {
                   right: 0,
                   marginTop: 8,
                   width: 250,
+                  maxWidth: 'calc(100vw - 24px)',
                   background: 'var(--bg-card)',
                   border: '1px solid var(--border-medium)',
                   borderRadius: 'var(--radius-lg)',
@@ -765,7 +800,41 @@ const OwnerLayout = ({ children }) => {
               </div>
             </div>
           ) : (
-            children
+            <>
+              {/* Mobile Subscription Warning Banner */}
+              {(user?.subscription_status === 'expired' || (daysRemaining !== null && daysRemaining >= 0 && daysRemaining <= 3)) && (
+                <div className="owner-mobile-alert" style={{
+                  display: 'none',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                  marginBottom: 14,
+                  padding: '10px 14px',
+                  borderRadius: 'var(--radius-md)',
+                  background: user?.subscription_status === 'expired' ? 'var(--danger-light)' : 'var(--warning-light)',
+                  border: `1px solid ${user?.subscription_status === 'expired' ? 'var(--danger-border)' : 'var(--warning-border)'}`,
+                  color: user?.subscription_status === 'expired' ? 'var(--danger-text)' : '#fbbf24',
+                  fontSize: 12,
+                  fontWeight: 600
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <AlertTriangle size={15} />
+                    <span>
+                      {user?.subscription_status === 'expired'
+                        ? 'Plan expired! QR menu disabled.'
+                        : daysRemaining === 0
+                        ? 'Plan expires today!'
+                        : `Plan expires in ${daysRemaining}d`}
+                    </span>
+                  </div>
+                  <Link to="/owner/subscription" style={{ color: 'var(--text-primary)', textDecoration: 'underline', fontWeight: 700 }}>
+                    {user?.subscription_status === 'expired' ? 'Renew' : 'Upgrade'}
+                  </Link>
+                </div>
+              )}
+              {children}
+            </>
           )}
         </main>
 
@@ -783,7 +852,7 @@ const OwnerLayout = ({ children }) => {
             backdropFilter: 'blur(16px)',
             WebkitBackdropFilter: 'blur(16px)',
             borderTop: '1px solid var(--border-medium)',
-            padding: '6px 8px calc(env(safe-area-inset-bottom, 0px) + 6px)',
+            padding: '6px 6px calc(env(safe-area-inset-bottom, 0px) + 6px)',
             justifyContent: 'space-around',
             alignItems: 'center'
           }}
@@ -805,12 +874,16 @@ const OwnerLayout = ({ children }) => {
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'center',
+                  justifyContent: 'center',
+                  flex: 1,
+                  minWidth: 0,
                   gap: 3,
-                  padding: '6px 12px',
+                  padding: '6px 4px',
                   borderRadius: 'var(--radius-md)',
                   textDecoration: 'none',
                   fontSize: 11,
                   fontWeight: 600,
+                  whiteSpace: 'nowrap',
                   color: isActive ? 'var(--brand-primary)' : 'var(--text-tertiary)',
                   background: isActive ? 'var(--brand-subtle)' : 'transparent',
                   transition: 'all 0.2s ease'
@@ -832,12 +905,44 @@ const OwnerLayout = ({ children }) => {
         .owner-hamburger { display: none !important; }
         .owner-content { padding: 24px; }
         .owner-bottom-nav { display: none; }
+        .owner-mobile-alert { display: none !important; }
         @media (max-width: 1024px) {
           .owner-sidebar-mobile { display: flex; }
           .owner-sidebar-desktop { display: none; }
           .owner-hamburger { display: flex !important; }
-          .owner-content { padding: 16px !important; padding-bottom: 74px !important; }
+          .owner-content { padding: 16px !important; padding-bottom: 84px !important; }
           .owner-bottom-nav { display: flex !important; }
+        }
+        @media (max-width: 900px) {
+          .owner-topbar {
+            padding: 0 12px !important;
+            height: 60px !important;
+            gap: 8px !important;
+          }
+          .owner-topbar-alerts {
+            display: none !important;
+          }
+          .owner-mobile-alert {
+            display: flex !important;
+          }
+          .owner-view-menu-btn {
+            padding: 8px !important;
+            width: 36px;
+            height: 36px;
+          }
+        }
+        @media (max-width: 640px) {
+          .owner-breadcrumb-cafe,
+          .owner-breadcrumb-sep {
+            display: none !important;
+          }
+          .owner-topbar-actions {
+            gap: 6px !important;
+          }
+          .owner-profile-btn {
+            padding: 3px 6px 3px 3px !important;
+            gap: 4px !important;
+          }
         }
       `}</style>
     </div>

@@ -207,7 +207,7 @@ const RevenueManagement = () => {
         flexDirection: 'column',
         gap: 12,
         marginBottom: 24,
-        padding: '16px 20px',
+        padding: '14px',
         borderRadius: 16,
         background: 'var(--bg-card)',
         border: '1px solid var(--border-medium)',
@@ -215,9 +215,9 @@ const RevenueManagement = () => {
         animation: 'fadeIn 0.35s ease'
       }}>
         {/* Top Controls Row: View Tabs + Year + Month Selector */}
-        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           {/* View Toggle */}
-          <div style={{ display: 'flex', background: 'var(--bg-input)', padding: 4, borderRadius: 10, gap: 4 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', maxWidth: '100%', background: 'var(--bg-input)', padding: 4, borderRadius: 10, gap: 4 }}>
             {[
               { id: 'daily', label: 'Daily', icon: CalendarDays },
               { id: 'monthly', label: 'Monthly', icon: Calendar },
@@ -229,8 +229,10 @@ const RevenueManagement = () => {
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: 6,
-                  padding: '7px 16px',
+                  justifyContent: 'center',
+                  flex: '1 1 auto',
+                  gap: 5,
+                  padding: '7px 12px',
                   borderRadius: 8,
                   fontSize: 12,
                   fontWeight: 700,
@@ -494,7 +496,7 @@ const RevenueManagement = () => {
       </div>
 
       {/* ─── Stats Row ─── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14, marginBottom: 24, animation: 'fadeIn 0.4s ease' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 14, marginBottom: 24, animation: 'fadeIn 0.4s ease' }}>
         {[
           {
             label: 'Selected Filter',
@@ -576,7 +578,7 @@ const RevenueManagement = () => {
       </div>
 
       {/* ─── Main Grid: Hero Card + History List ─── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(300px, 1fr) 1.6fr', gap: 20, animation: 'fadeIn 0.45s ease' }}>
+      <div className="revenue-main-grid" style={{ animation: 'fadeIn 0.45s ease' }}>
 
         {/* Left: Hero Card */}
         <div style={{
@@ -592,7 +594,7 @@ const RevenueManagement = () => {
           overflow: 'hidden',
           minHeight: 320
         }}>
-          <div style={{
+          <div aria-hidden="true" style={{
             position: 'absolute',
             bottom: -50,
             right: -50,

@@ -739,6 +739,49 @@ body.customer-theme {
   justify-content: center;
 }
 
+/* ─── Global Responsive Utilities & Scrollbar ─── */
+.hidden-mobile {
+  display: flex;
+}
+
+.visible-mobile {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .hidden-mobile {
+    display: none !important;
+  }
+  .visible-mobile {
+    display: flex !important;
+  }
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+.revenue-main-grid {
+  display: grid;
+  grid-template-columns: minmax(300px, 1fr) 1.6fr;
+  gap: 20px;
+}
+
+.revenue-main-grid > * {
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .revenue-main-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ─── Global Scrollbar ─── */
 ::-webkit-scrollbar {
   width: 6px;

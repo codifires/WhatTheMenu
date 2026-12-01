@@ -117,10 +117,10 @@ function StatCard({ label, value, subtext, icon: Icon, iconBg, iconColor, alertB
   )
 
   return linkTo ? (
-    <Link to={linkTo} style={{ textDecoration: 'none', display: 'block' }}>
+    <Link to={linkTo} style={{ textDecoration: 'none', display: 'block', minWidth: 0 }}>
       {content}
     </Link>
-  ) : content
+  ) : <div style={{ minWidth: 0 }}>{content}</div>
 }
 
 function SkeletonCard() {
@@ -202,7 +202,7 @@ const OwnerDashboard = () => {
             {greeting}, <span style={{ color: 'var(--brand-primary)', fontWeight: 600 }}>{user?.name || 'Owner'}</span> 👋
           </p>
           <h1 style={{
-            fontSize: 26,
+            fontSize: 'clamp(20px, 5vw, 26px)',
             fontWeight: 800,
             color: 'var(--text-primary)',
             margin: 0,
@@ -337,7 +337,7 @@ const OwnerDashboard = () => {
 
           <div style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
             gap: 14,
             marginTop: 20
           }}>
@@ -422,8 +422,8 @@ const OwnerDashboard = () => {
       {/* ─── 2. Standardized KPI Metrics Grid (6 Core Metrics) ─── */}
       <div style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-        gap: 16,
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))',
+        gap: 14,
         marginBottom: 28
       }}>
         {loading ? (
@@ -496,17 +496,19 @@ const OwnerDashboard = () => {
       {/* ─── 3. Charts Section: Revenue Area & Top Selling Dishes ─── */}
       <div style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
         gap: 20,
         marginBottom: 28
       }}>
         {/* Revenue Area Chart */}
         <div style={{
-          padding: '24px',
+          padding: 'clamp(16px, 3vw, 24px)',
           borderRadius: 'var(--radius-xl)',
           background: 'var(--bg-card)',
           border: '1px solid var(--border-medium)',
-          boxShadow: 'var(--shadow-card)'
+          boxShadow: 'var(--shadow-card)',
+          minWidth: 0,
+          overflow: 'hidden'
         }}>
           <div style={{
             display: 'flex',
@@ -590,11 +592,13 @@ const OwnerDashboard = () => {
 
         {/* Top Selling Dishes */}
         <div style={{
-          padding: '24px',
+          padding: 'clamp(16px, 3vw, 24px)',
           borderRadius: 'var(--radius-xl)',
           background: 'var(--bg-card)',
           border: '1px solid var(--border-medium)',
-          boxShadow: 'var(--shadow-card)'
+          boxShadow: 'var(--shadow-card)',
+          minWidth: 0,
+          overflow: 'hidden'
         }}>
           <div style={{ marginBottom: 20 }}>
             <h2 style={{
@@ -740,19 +744,20 @@ const OwnerDashboard = () => {
                   key={order._id}
                   style={{
                     display: 'flex',
+                    flexWrap: 'wrap',
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     padding: '14px 12px',
                     borderRadius: 'var(--radius-md)',
                     transition: 'background 0.15s ease',
                     borderBottom: '1px solid var(--border-light)',
-                    gap: 16
+                    gap: 12
                   }}
                   onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-card-hover)'}
                   onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                 >
                   {/* Left: Token & Table */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 200px', minWidth: 0 }}>
                     <div style={{
                       padding: '6px 12px',
                       borderRadius: 'var(--radius-md)',
@@ -769,7 +774,7 @@ const OwnerDashboard = () => {
                       </span>
                     </div>
 
-                    <div style={{ minWidth: 0 }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
                           Table {order.table_number || 'N/A'}
@@ -792,7 +797,7 @@ const OwnerDashboard = () => {
                   </div>
 
                   {/* Right: Payment, Price, Status */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexShrink: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginLeft: 'auto', flexShrink: 0 }}>
                     {/* Payment Pill */}
                     <span style={{
                       fontSize: 11,
