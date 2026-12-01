@@ -6,7 +6,9 @@ import toast from 'react-hot-toast'
 import { playHardwareAlert } from '../../utils/hardwareAlerts'
 import html2canvas from 'html2canvas'
 import { jsPDF } from 'jspdf'
-import { Bell, FileText, CheckCircle2, Clock, AlertCircle, UtensilsCrossed, Receipt, MessageCircle, Store } from 'lucide-react'
+import BillReceipt from '../../components/BillReceipt'
+import { buildModernVectorPDF } from '../../utils/receiptHelpers'
+import { Bell, FileText, CheckCircle2, Clock, AlertCircle, UtensilsCrossed, Receipt, MessageCircle, Store, Eye, X } from 'lucide-react'
 
 const STATUS_STEPS = [
   { 
@@ -81,6 +83,7 @@ const OrderTrackingContent = () => {
   const [alertSent, setAlertSent] = useState({ waiter: false, bill: false })
   const [downloadingPdf, setDownloadingPdf] = useState(false)
   const [pdfFallbackError, setPdfFallbackError] = useState(false)
+  const [showReceiptPreview, setShowReceiptPreview] = useState(false)
 
   useEffect(() => {
     let saved = []
@@ -204,90 +207,6 @@ const OrderTrackingContent = () => {
     }
   }
 
-  // Clean vector jsPDF fallback when html2canvas or hidden DOM receipt cannot render
-  const buildVectorReceiptPDF = (orderData, cafeData) => {
-    const pdf = new jsPDF('p', 'mm', 'a4')
-    const pageWidth = pdf.internal.pageSize.getWidth()
-    const margin = 18
-    let y = 22
-
-    pdf.setFont('helvetica', 'bold')
-    pdf.setFontSize(18)
-    pdf.text(String(cafeData?.name || 'Cafe Receipt'), pageWidth / 2, y, { align: 'center' })
-    y += 7
-
-    pdf.setFont('helvetica', 'normal')
-    pdf.setFontSize(10)
-    if (cafeData?.address) {
-      pdf.text(String(cafeData.address), pageWidth / 2, y, { align: 'center' })
-      y += 5
-    }
-    if (cafeData?.phone) {
-      pdf.text(`Phone: ${cafeData.phone}`, pageWidth / 2, y, { align: 'center' })
-      y += 5
-    }
-
-    y += 4
-    pdf.setDrawColor(210, 210, 210)
-    pdf.line(margin, y, pageWidth - margin, y)
-    y += 8
-
-    pdf.setFontSize(10)
-    pdf.text(`Token #: ${orderData.token_number || 'N/A'}`, margin, y)
-    pdf.text(`Table: ${orderData.table_number || 'Takeaway'}`, pageWidth - margin, y, { align: 'right' })
-    y += 6
-
-    pdf.text(`Order #: ${orderData.order_number || ''}`, margin, y)
-    const payStatus = `${(orderData.payment_method || 'cash').toUpperCase()} (${(orderData.payment_status || 'pending').toUpperCase()})`
-    pdf.text(`Payment: ${payStatus}`, pageWidth - margin, y, { align: 'right' })
-    y += 6
-
-    pdf.text(`Date: ${new Date(orderData.created_at || Date.now()).toLocaleString()}`, margin, y)
-    y += 10
-
-    pdf.setFont('helvetica', 'bold')
-    pdf.text('Item', margin, y)
-    pdf.text('Qty', pageWidth - 55, y, { align: 'right' })
-    pdf.text('Amount', pageWidth - margin, y, { align: 'right' })
-    y += 3
-    pdf.setDrawColor(30, 30, 30)
-    pdf.line(margin, y, pageWidth - margin, y)
-    y += 7
-
-    pdf.setFont('helvetica', 'normal')
-    ;(orderData.items || []).forEach(item => {
-      if (y > 265) {
-        pdf.addPage()
-        y = 20
-      }
-      const qty = Number(item.quantity || 1)
-      const price = Number(item.price || 0)
-      const lineTotal = (qty * price).toFixed(2)
-      const nameLines = pdf.splitTextToSize(String(item.name || 'Item'), pageWidth - margin * 2 - 50)
-      pdf.text(nameLines, margin, y)
-      pdf.text(String(qty), pageWidth - 55, y, { align: 'right' })
-      pdf.text(`Rs. ${lineTotal}`, pageWidth - margin, y, { align: 'right' })
-      y += Math.max(7, nameLines.length * 5.5)
-    })
-
-    y += 3
-    pdf.line(margin, y, pageWidth - margin, y)
-    y += 8
-
-    pdf.setFont('helvetica', 'bold')
-    pdf.setFontSize(13)
-    pdf.text('Total Amount:', pageWidth - 65, y, { align: 'right' })
-    pdf.text(`Rs. ${Number(orderData.total_amount || 0).toFixed(2)}`, pageWidth - margin, y, { align: 'right' })
-
-    y += 16
-    pdf.setFont('helvetica', 'normal')
-    pdf.setFontSize(10)
-    pdf.setTextColor(120, 120, 120)
-    pdf.text('Thank you for dining with us!', pageWidth / 2, y, { align: 'center' })
-
-    return pdf
-  }
-
   // Download PDF Receipt
   const handleDownloadPDF = async () => {
     if (!order || downloadingPdf) return
@@ -305,7 +224,7 @@ const OrderTrackingContent = () => {
         try {
           const canvas = await html2canvas(printRef.current, {
             scale: 2,
-            backgroundColor: '#ffffff',
+            backgroundColor: '#faf8f5',
             useCORS: true
           })
           const imgData = canvas.toDataURL('image/png')
@@ -326,7 +245,7 @@ const OrderTrackingContent = () => {
         }
       }
 
-      const fallbackPdf = buildVectorReceiptPDF(order, cafeDetails)
+      const fallbackPdf = buildModernVectorPDF(order, cafeDetails)
       fallbackPdf.save(fileName)
       toast.success('Bill receipt downloaded! 📄')
     } catch (err) {
@@ -690,33 +609,61 @@ const OrderTrackingContent = () => {
               </button>
             )}
 
-            <button
-              onClick={handleDownloadPDF}
-              disabled={downloadingPdf}
-              style={{
-                width: '100%',
-                padding: '13px',
-                borderRadius: 14,
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border-medium)',
-                color: 'var(--text-primary)',
-                fontSize: 13,
-                fontWeight: 700,
-                cursor: downloadingPdf ? 'wait' : 'pointer',
-                opacity: downloadingPdf ? 0.7 : 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-                boxShadow: 'var(--shadow-card)',
-                transition: 'all 0.15s ease'
-              }}
-              onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--accent-primary)'}
-              onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border-medium)'}
-            >
-              <FileText size={16} />
-              <span>{downloadingPdf ? 'Generating PDF...' : 'Download PDF Receipt'}</span>
-            </button>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: 10 }}>
+              <button
+                onClick={() => setShowReceiptPreview(true)}
+                style={{
+                  width: '100%',
+                  padding: '13px',
+                  borderRadius: 14,
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border-medium)',
+                  color: 'var(--text-primary)',
+                  fontSize: 13,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  boxShadow: 'var(--shadow-card)',
+                  transition: 'all 0.15s ease'
+                }}
+                onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--accent-primary)'}
+                onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border-medium)'}
+              >
+                <Eye size={16} />
+                <span>View Receipt</span>
+              </button>
+
+              <button
+                onClick={handleDownloadPDF}
+                disabled={downloadingPdf}
+                style={{
+                  width: '100%',
+                  padding: '13px',
+                  borderRadius: 14,
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border-medium)',
+                  color: 'var(--text-primary)',
+                  fontSize: 13,
+                  fontWeight: 700,
+                  cursor: downloadingPdf ? 'wait' : 'pointer',
+                  opacity: downloadingPdf ? 0.7 : 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  boxShadow: 'var(--shadow-card)',
+                  transition: 'all 0.15s ease'
+                }}
+                onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--accent-primary)'}
+                onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border-medium)'}
+              >
+                <FileText size={16} />
+                <span>{downloadingPdf ? 'Generating PDF...' : 'Download PDF Receipt'}</span>
+              </button>
+            </div>
 
             {pdfFallbackError && (
               <div
@@ -785,67 +732,100 @@ const OrderTrackingContent = () => {
         </div>
       )}
 
-      {/* ── Hidden Printable Invoice for PDF Export ── */}
-      {order && cafeDetails && (
-        <div 
-          ref={printRef}
+      {/* ── Digital Receipt Preview Modal ── */}
+      {showReceiptPreview && order && (
+        <div
+          onClick={() => setShowReceiptPreview(false)}
           style={{
-            display: 'none', 
-            width: '210mm', 
-            padding: '20mm', 
-            background: '#ffffff', 
-            color: '#1c1917', 
-            fontFamily: 'sans-serif'
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9999,
+            background: 'rgba(15, 23, 42, 0.7)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+            overflowY: 'auto'
           }}
         >
-          <div style={{ textAlign: 'center', marginBottom: '8mm' }}>
-            <h1 style={{ margin: '0 0 2mm', fontSize: '24px', fontWeight: 'bold' }}>{cafeDetails.name}</h1>
-            <p style={{ margin: 0, fontSize: '12px', color: '#666' }}>{cafeDetails.address || 'Dining Receipt'}</p>
-          </div>
-          
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8mm', fontSize: '13px' }}>
-            <div>
-              <p style={{ margin: '0 0 1mm' }}><strong>Token #:</strong> {order.token_number || 'N/A'}</p>
-              <p style={{ margin: '0 0 1mm' }}><strong>Order #:</strong> {order.order_number}</p>
-              <p style={{ margin: 0 }}><strong>Date:</strong> {new Date(order.created_at).toLocaleString()}</p>
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: 480,
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              borderRadius: 20,
+              background: '#faf8f5',
+              boxShadow: '0 24px 60px rgba(0, 0, 0, 0.35)'
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '12px 16px 0'
+              }}
+            >
+              <span style={{ fontSize: 12, fontWeight: 800, color: '#78716c', textTransform: 'uppercase', letterSpacing: '0.6px' }}>
+                Digital Receipt Preview
+              </span>
+              <button
+                onClick={() => setShowReceiptPreview(false)}
+                aria-label="Close receipt preview"
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 999,
+                  border: '1px solid #e7e5e4',
+                  background: '#ffffff',
+                  color: '#1c1917',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer'
+                }}
+              >
+                <X size={16} />
+              </button>
             </div>
-            <div style={{ textAlign: 'right' }}>
-              <p style={{ margin: '0 0 1mm' }}><strong>Table:</strong> {order.table_number || 'Dine-In'}</p>
-              <p style={{ margin: 0 }}><strong>Payment:</strong> {order.payment_method?.toUpperCase()} ({order.payment_status?.toUpperCase()})</p>
+
+            <BillReceipt order={order} cafe={cafeDetails} compact />
+
+            <div style={{ padding: '0 12px 14px', display: 'flex', gap: 8 }}>
+              <button
+                onClick={handleDownloadPDF}
+                disabled={downloadingPdf}
+                style={{
+                  flex: 1,
+                  padding: '12px 16px',
+                  borderRadius: 12,
+                  border: 'none',
+                  background: '#e87536',
+                  color: '#ffffff',
+                  fontSize: 13,
+                  fontWeight: 800,
+                  cursor: downloadingPdf ? 'wait' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8
+                }}
+              >
+                <FileText size={16} />
+                <span>{downloadingPdf ? 'Generating PDF...' : 'Download PDF'}</span>
+              </button>
             </div>
           </div>
-          
-          <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '8mm' }}>
-            <thead>
-              <tr style={{ borderBottom: '2px solid #1c1917' }}>
-                <th style={{ textAlign: 'left', padding: '2mm 0', fontSize: '13px' }}>Item</th>
-                <th style={{ textAlign: 'center', padding: '2mm 0', fontSize: '13px' }}>Qty</th>
-                <th style={{ textAlign: 'right', padding: '2mm 0', fontSize: '13px' }}>Price</th>
-              </tr>
-            </thead>
-            <tbody>
-              {order.items?.map((item, i) => (
-                <tr key={i} style={{ borderBottom: '1px solid #f0f0f0' }}>
-                  <td style={{ padding: '2mm 0', fontSize: '13px' }}>{item.name}</td>
-                  <td style={{ textAlign: 'center', padding: '2mm 0', fontSize: '13px' }}>{item.quantity}</td>
-                  <td style={{ textAlign: 'right', padding: '2mm 0', fontSize: '13px' }}>₹{(item.price * item.quantity).toFixed(2)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          
-          <div style={{ display: 'flex', justifyContent: 'flex-end', fontSize: '14px' }}>
-            <div style={{ width: '50%' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '2px solid #1c1917', paddingTop: '2mm', fontWeight: 'bold', fontSize: '16px' }}>
-                <span>Total Amount:</span>
-                <span>₹{order.total_amount?.toFixed(2)}</span>
-              </div>
-            </div>
-          </div>
-          
-          <div style={{ textAlign: 'center', marginTop: '12mm', fontSize: '12px', color: '#888' }}>
-            <p>Thank you for dining with us!</p>
-          </div>
+        </div>
+      )}
+
+      {/* ── Hidden Printable Invoice for PDF Export ── */}
+      {order && (
+        <div ref={printRef} style={{ display: 'none' }}>
+          <BillReceipt order={order} cafe={cafeDetails} />
         </div>
       )}
 

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { ownerAPI } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
+import { computeReceiptTotals } from '../../utils/receiptHelpers'
 import toast from 'react-hot-toast'
 import { 
   Calendar, Search, Printer, CheckCircle2, Clock, 
@@ -83,90 +84,201 @@ export default function CompletedOrders() {
     return { totalCount, totalRevenue, avgOrderValue, onlineOrders, cashOrders }
   }, [filteredOrders])
 
+  const escapeHtml = (val) => String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+
   const handlePrintReceipt = (order) => {
-    const printWindow = window.open('', '_blank', 'width=420,height=650')
+    const printWindow = window.open('', '_blank', 'width=440,height=720')
     if (!printWindow) return
+    const data = computeReceiptTotals(order, {
+      name: user?.cafe_name || user?.name,
+      address: user?.address,
+      phone: user?.phone,
+      tax_percentage: user?.tax_percentage,
+      billing_settings: user?.billing_settings
+    })
     printWindow.document.write(`
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Receipt - Order #${order.order_number}</title>
+          <title>Receipt - Order #${escapeHtml(order.order_number)}</title>
           <style>
-            @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap');
-            body { 
-              font-family: 'Space Mono', monospace; 
-              padding: 24px; 
-              margin: 0; 
-              font-size: 13px; 
-              color: #0f172a; 
-              background: #fff;
+            @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+            * { box-sizing: border-box; }
+            body {
+              font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+              padding: 18px;
+              margin: 0;
+              font-size: 13px;
+              color: #1c1917;
+              background: #faf8f5;
             }
-            .header { 
-              text-align: center; 
-              border-bottom: 2px dashed #cbd5e1; 
-              padding-bottom: 14px; 
-              margin-bottom: 16px; 
+            .card {
+              background: #ffffff;
+              border: 1px solid #e7e5e4;
+              border-radius: 14px;
+              overflow: hidden;
             }
-            .title { font-size: 18px; font-weight: bold; margin: 0 0 4px; }
-            .meta { font-size: 12px; color: #475569; margin: 2px 0; }
-            .items { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
-            .items th { text-align: left; border-bottom: 1px solid #cbd5e1; padding: 6px 0; font-size: 11px; text-transform: uppercase; }
-            .items td { padding: 6px 0; vertical-align: top; }
-            .total-row { 
-              border-top: 2px dashed #cbd5e1; 
-              padding-top: 12px; 
-              font-weight: bold; 
-              font-size: 16px; 
+            .header {
+              background: #1c1917;
+              color: #ffffff;
+              padding: 16px;
+              border-bottom: 3px solid #e87536;
               display: flex;
               justify-content: space-between;
-              margin-bottom: 16px;
+              align-items: center;
+              gap: 12px;
             }
-            .footer { 
-              border-top: 1px solid #e2e8f0; 
-              padding-top: 14px; 
-              text-align: center; 
-              font-size: 11px; 
-              color: #64748b; 
+            .cafe-name { font-size: 17px; font-weight: 800; margin: 0 0 3px; }
+            .cafe-sub { font-size: 11px; color: #d6d3d1; line-height: 1.4; }
+            .token-box {
+              background: #ffffff;
+              color: #1c1917;
+              border-radius: 10px;
+              padding: 6px 12px;
+              text-align: center;
+              flex-shrink: 0;
+            }
+            .token-label { font-size: 9px; font-weight: 800; color: #78716c; letter-spacing: 0.7px; }
+            .token-val { font-size: 18px; font-weight: 900; color: #e87536; line-height: 1.1; }
+            .body { padding: 16px; }
+            .meta-grid {
+              background: #faf8f5;
+              border: 1px solid #e7e5e4;
+              border-radius: 10px;
+              padding: 10px 12px;
+              display: grid;
+              grid-template-columns: 1fr 1fr;
+              gap: 8px 12px;
+              margin-bottom: 14px;
+              font-size: 11.5px;
+            }
+            .meta-lbl { font-size: 9.5px; font-weight: 800; color: #78716c; text-transform: uppercase; letter-spacing: 0.5px; }
+            .meta-val { font-weight: 700; color: #1c1917; margin-top: 2px; word-break: break-word; }
+            .badge {
+              display: inline-block;
+              padding: 2px 8px;
+              border-radius: 999px;
+              font-size: 10px;
+              font-weight: 800;
+              background: ${data.isPaid ? '#dcfce7' : '#fef3c7'};
+              color: ${data.isPaid ? '#166534' : '#92400e'};
+            }
+            .items { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+            .items th {
+              text-align: left;
+              background: #1c1917;
+              color: #ffffff;
+              padding: 7px 8px;
+              font-size: 10px;
+              text-transform: uppercase;
+              letter-spacing: 0.5px;
+            }
+            .items td { padding: 8px; border-bottom: 1px solid #f5f5f4; font-size: 12.5px; }
+            .qty-pill {
+              display: inline-block;
+              padding: 1px 6px;
+              border-radius: 5px;
+              background: #fff7ed;
+              color: #c2410c;
+              font-weight: 800;
+              font-size: 11.5px;
+            }
+            .totals {
+              background: #faf8f5;
+              border: 1px solid #e7e5e4;
+              border-radius: 10px;
+              padding: 10px 12px;
+            }
+            .t-row { display: flex; justify-content: space-between; font-size: 12px; color: #57534e; margin-bottom: 4px; }
+            .grand {
+              border-top: 1.5px dashed #d6d3d1;
+              padding-top: 8px;
+              margin-top: 6px;
+              display: flex;
+              justify-content: space-between;
+              font-weight: 900;
+              font-size: 15px;
+              color: #e87536;
+            }
+            .footer {
+              margin-top: 14px;
+              padding-top: 12px;
+              border-top: 1px solid #f5f5f4;
+              text-align: center;
+              font-size: 11.5px;
+              color: #57534e;
               line-height: 1.5;
             }
             @media print {
-              body { padding: 0; }
+              body { padding: 0; background: #fff; }
+              .card { border: none; }
             }
           </style>
         </head>
         <body>
-          <div class="header">
-            <div class="title">${user?.cafe_name || 'CUSTOMER RECEIPT'}</div>
-            <div class="meta">Token #${order.daily_order_token || order.order_number?.slice(-3)} • Table ${order.table_number || 'Takeaway'}</div>
-            <div class="meta">Order: #${order.order_number}</div>
-            <div class="meta">${new Date(order.created_at).toLocaleString()}</div>
-          </div>
-          <table class="items">
-            <thead>
-              <tr>
-                <th style="width: 32px;">Qty</th>
-                <th>Item</th>
-                <th style="text-align: right;">Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${order.items?.map(it => `
-                <tr>
-                  <td>${it.quantity}x</td>
-                  <td>${it.name}</td>
-                  <td style="text-align: right;">₹${it.price * it.quantity}</td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-          <div class="total-row">
-            <span>TOTAL AMOUNT</span>
-            <span>₹${order.total_amount}</span>
-          </div>
-          <div class="footer">
-            Method: ${order.payment_method?.toUpperCase()} (${order.payment_status?.toUpperCase()})<br/>
-            ${order.customer_name ? `Guest: ${order.customer_name}<br/>` : ''}
-            Thank you for dining with us! Come back soon.
+          <div class="card">
+            <div class="header">
+              <div>
+                <div class="cafe-name">${escapeHtml(data.cafeName)}</div>
+                ${(user?.address || user?.phone) ? `<div class="cafe-sub">${escapeHtml([user?.address, user?.phone ? `Ph: ${user.phone}` : null].filter(Boolean).join(' • '))}</div>` : ''}
+                ${data.gstNumber ? `<div class="cafe-sub">GSTIN: ${escapeHtml(data.gstNumber)}</div>` : ''}
+              </div>
+              <div class="token-box">
+                <div class="token-label">TOKEN</div>
+                <div class="token-val">#${escapeHtml(data.tokenValue)}</div>
+              </div>
+            </div>
+            <div class="body">
+              <div class="meta-grid">
+                <div>
+                  <div class="meta-lbl">Order #</div>
+                  <div class="meta-val">${escapeHtml(order.order_number)}</div>
+                </div>
+                <div>
+                  <div class="meta-lbl">Date & Time</div>
+                  <div class="meta-val">${escapeHtml(data.formattedDate)} • ${escapeHtml(data.formattedTime)}</div>
+                </div>
+                <div>
+                  <div class="meta-lbl">Dining / Guest</div>
+                  <div class="meta-val">${escapeHtml(data.tableLabel)}${order.customer_name ? ` • ${escapeHtml(order.customer_name)}` : ''}</div>
+                </div>
+                <div>
+                  <div class="meta-lbl">Payment</div>
+                  <div class="meta-val">${escapeHtml(data.paymentMethodLabel)} <span class="badge">${escapeHtml(data.paymentStatusLabel)}</span></div>
+                </div>
+              </div>
+              <table class="items">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th style="text-align: center;">Qty</th>
+                    <th style="text-align: right;">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${data.items.map(it => `
+                    <tr>
+                      <td><strong>${escapeHtml(it.name || 'Item')}</strong></td>
+                      <td style="text-align: center;"><span class="qty-pill">${Number(it.quantity || 1)}×</span></td>
+                      <td style="text-align: right; font-weight: 700;">₹${(Number(it.price || 0) * Number(it.quantity || 1)).toFixed(2)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+              <div class="totals">
+                <div class="t-row"><span>Subtotal</span><span>₹${data.subtotal.toFixed(2)}</span></div>
+                ${data.taxAmount > 0 ? `<div class="t-row"><span>Tax${data.taxPercentage ? ` (${data.taxPercentage}%)` : ''}</span><span>₹${data.taxAmount.toFixed(2)}</span></div>` : ''}
+                <div class="grand"><span style="color:#1c1917;">Total Amount</span><span>₹${data.grandTotal.toFixed(2)}</span></div>
+              </div>
+              <div class="footer">
+                <strong>${escapeHtml(data.thankYouMessage)}</strong><br/>
+                <span style="font-size: 10px; color: #a8a29e;">Powered by WhatTheMenu</span>
+              </div>
+            </div>
           </div>
         </body>
       </html>

@@ -75,6 +75,11 @@ const getCafeMenu = async (req, res, next) => {
           is_open: cafe.is_open !== false,
           banner_image: cafe.banner_image || '',
           tax_percentage: cafe.tax_percentage || 0,
+          billing_settings: cafe.billing_settings || {
+            format: 'standard',
+            tax_number: '',
+            thank_you_message: 'Thank you for your visit!'
+          },
           upi_id: cafe.upi_id || '',
           razorpay_key_id: cafe.razorpay_key_id || '',
           theme_settings: cafe.theme_settings,
@@ -257,6 +262,8 @@ const trackOrder = async (req, res, next) => {
       data: {
         order_number: order.order_number,
         token_number: order.token_number,
+        table_number: order.table_number || '',
+        customer_name: order.customer_name || 'Guest',
         items: order.items,
         total_amount: order.total_amount,
         payment_method: order.payment_method,
