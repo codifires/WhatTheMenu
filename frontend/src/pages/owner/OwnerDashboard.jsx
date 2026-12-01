@@ -420,12 +420,7 @@ const OwnerDashboard = () => {
       )}
 
       {/* ─── 2. Standardized KPI Metrics Grid (6 Core Metrics) ─── */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))',
-        gap: 14,
-        marginBottom: 28
-      }}>
+      <div className="owner-kpi-grid" style={{ marginBottom: 28 }}>
         {loading ? (
           [...Array(6)].map((_, i) => <SkeletonCard key={i} />)
         ) : (
@@ -868,6 +863,25 @@ const OwnerDashboard = () => {
           )}
         </div>
       </div>
+
+      <style>{`
+        .owner-kpi-grid {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 16px;
+        }
+        @media (max-width: 900px) {
+          .owner-kpi-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+          }
+        }
+        @media (max-width: 359px) {
+          .owner-kpi-grid {
+            grid-template-columns: 1fr;
+          }
+        }
+      `}</style>
     </div>
   )
 }

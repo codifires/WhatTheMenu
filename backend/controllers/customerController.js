@@ -344,18 +344,32 @@ const triggerStaffAlert = async (req, res, next) => {
       }
     }
 
+    const isWaiter = type === 'waiter';
+    const locationLabel = order.table_number ? `Table ${order.table_number}` : 'Takeaway';
+    const tokenSuffix = order.token_number ? ` (Token #${order.token_number})` : '';
+
     const io = req.app.get('io');
     if (io) {
       io.to(`cafe-${order.cafe_id}`).emit('staff-alert', {
         type,
+        title: isWaiter ? `Waiter Requested • ${locationLabel}` : `Bill Requested • ${locationLabel}`,
+        message: isWaiter
+          ? `${order.customer_name || 'Guest'} at ${locationLabel}${tokenSuffix} is calling a waiter.`
+          : `${order.customer_name || 'Guest'} at ${locationLabel}${tokenSuffix} requested the bill.`,
         order_number: order.order_number,
+        token_number: order.token_number,
         table_number: order.table_number,
         customer_name: order.customer_name,
         timestamp: new Date()
       });
     }
 
-    res.json({ success: true, message: `Staff alert sent successfully` });
+    res.json({
+      success: true,
+      message: isWaiter
+        ? 'Waiter called! A team member is on the way.'
+        : 'Bill requested! Our counter team has been notified.'
+    });
   } catch (error) {
     next(error);
   }

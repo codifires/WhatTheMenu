@@ -81,6 +81,7 @@ export default function OrderManagement() {
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedOrder, setSelectedOrder] = useState(null)
   const [soundEnabled, setSoundEnabled] = useState(true)
+  const [staffAlerts, setStaffAlerts] = useState([])
   const { user } = useAuth()
 
   useEffect(() => {
@@ -89,9 +90,12 @@ export default function OrderManagement() {
 
   // Socket.io Real-Time Listener
   useEffect(() => {
+    const cafeRoomId = user?.id || user?._id
+    if (!cafeRoomId) return
+
     const token = localStorage.getItem('token')
     const socket = io(SOCKET_URL, { auth: { token } })
-    socket.emit('join-cafe', user?.id)
+    socket.emit('join-cafe', cafeRoomId)
 
     socket.on('new-order', (payload) => {
       const order = payload.order || payload
@@ -126,6 +130,20 @@ export default function OrderManagement() {
           }
         }
       }
+    })
+
+    socket.on('staff-alert', (data) => {
+      const alertItem = {
+        id: `${data?.order_number || 'alert'}_${data?.type || 'waiter'}_${Date.now()}`,
+        type: data?.type || 'waiter',
+        table_number: data?.table_number,
+        token_number: data?.token_number,
+        order_number: data?.order_number,
+        customer_name: data?.customer_name || 'Guest',
+        message: data?.message,
+        timestamp: data?.timestamp || new Date().toISOString()
+      }
+      setStaffAlerts(prev => [alertItem, ...prev].slice(0, 5))
     })
 
     return () => socket.disconnect()
@@ -354,6 +372,73 @@ export default function OrderManagement() {
           </button>
         </div>
       </div>
+
+      {/* ─── 1.5 Live Customer Waiter & Bill Requests ─── */}
+      {staffAlerts.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 18 }}>
+          {staffAlerts.map(alert => {
+            const isWaiter = alert.type === 'waiter'
+            const locationLabel = alert.table_number ? `Table ${alert.table_number}` : 'Takeaway'
+            const tokenPart = alert.token_number ? ` • Token #${alert.token_number}` : ''
+            return (
+              <div
+                key={alert.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  padding: '12px 16px',
+                  borderRadius: 'var(--radius-lg)',
+                  background: isWaiter ? 'rgba(245, 158, 11, 0.12)' : 'rgba(59, 130, 246, 0.12)',
+                  border: `1px solid ${isWaiter ? 'rgba(245, 158, 11, 0.45)' : 'rgba(59, 130, 246, 0.45)'}`,
+                  color: 'var(--text-primary)'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                  <span style={{ fontSize: 20, flexShrink: 0 }} aria-hidden="true">
+                    {isWaiter ? '🙋' : '🧾'}
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-primary)' }}>
+                      {isWaiter ? `Waiter Requested • ${locationLabel}` : `Bill Requested • ${locationLabel}`}
+                      {tokenPart}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                      {alert.message || (
+                        isWaiter
+                          ? `${alert.customer_name} at ${locationLabel} is calling a waiter.`
+                          : `${alert.customer_name} at ${locationLabel} requested the bill.`
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setStaffAlerts(prev => prev.filter(item => item.id !== alert.id))}
+                  aria-label="Dismiss alert"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    padding: '6px 10px',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--bg-card)',
+                    border: '1px solid var(--border-medium)',
+                    color: 'var(--text-secondary)',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    flexShrink: 0
+                  }}
+                >
+                  <CheckCircle2 size={13} />
+                  <span>Acknowledge</span>
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      )}
 
       {/* ─── 2. Filter Tabs & Search Bar ─── */}
       <div style={{

@@ -339,7 +339,7 @@ function ScheduleHoursPicker({ value, onChange }) {
               </div>
 
               {/* Timezone */}
-              <div style={{ gridColumn: 'span 2' }}>
+              <div style={{ gridColumn: '1 / -1', minWidth: 0 }}>
                 <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: 6 }}>
                   Timezone / Region
                 </label>
@@ -489,9 +489,11 @@ const AdminSettings = () => {
         @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
         @media (min-width: 768px) {
           .settings-layout { flex-direction: row !important; }
+          .settings-tabs { width: 220px !important; flex-direction: column !important; }
         }
         @media (max-width: 767px) {
           .settings-layout { flex-direction: column !important; }
+          .settings-tabs { width: 100% !important; flex-direction: row !important; flex-wrap: wrap !important; }
         }
       `}</style>
 
@@ -550,7 +552,7 @@ const AdminSettings = () => {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }} className="settings-layout">
         
         {/* Sidebar tabs */}
-        <div style={{ width: '100%', flexShrink: 0, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        <div className="settings-tabs" style={{ flexShrink: 0, display: 'flex', gap: 8 }}>
           {TABS.map(tab => {
             const Icon = tab.icon
             const isActive = activeTab === tab.id

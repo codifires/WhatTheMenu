@@ -5,7 +5,8 @@ import { io } from 'socket.io-client'
 import toast from 'react-hot-toast'
 import { playHardwareAlert } from '../../utils/hardwareAlerts'
 import html2canvas from 'html2canvas'
-import { Bell, FileText, CheckCircle2, Clock, AlertCircle, UtensilsCrossed, Receipt } from 'lucide-react'
+import { jsPDF } from 'jspdf'
+import { Bell, FileText, CheckCircle2, Clock, AlertCircle, UtensilsCrossed, Receipt, MessageCircle, Store } from 'lucide-react'
 
 const STATUS_STEPS = [
   { 
@@ -78,6 +79,8 @@ const OrderTrackingContent = () => {
   const [myOrders, setMyOrders] = useState([])
   const [cafeDetails, setCafeDetails] = useState(null)
   const [alertSent, setAlertSent] = useState({ waiter: false, bill: false })
+  const [downloadingPdf, setDownloadingPdf] = useState(false)
+  const [pdfFallbackError, setPdfFallbackError] = useState(false)
 
   useEffect(() => {
     let saved = []
@@ -136,6 +139,7 @@ const OrderTrackingContent = () => {
 
   const trackOrder = async (num) => {
     setLoading(true)
+    setPdfFallbackError(false)
     try {
       const res = await customerAPI.trackOrder(num)
       if (!cafeDetails) {
@@ -173,38 +177,167 @@ const OrderTrackingContent = () => {
   // Staff assistance alert
   const handleStaffAlert = async (type) => {
     if (!order?.order_number) return
+    const isWaiter = type === 'waiter'
     try {
       await customerAPI.triggerStaffAlert(order.order_number, { type })
       setAlertSent(prev => ({ ...prev, [type]: true }))
-      toast.success(type === 'waiter' ? 'Staff notified! A team member is coming to your table.' : 'Bill requested from the counter.', {
-        icon: '🙋',
-        duration: 3500
-      })
+      toast.success(
+        isWaiter
+          ? 'Waiter called! Someone from our team will be at your table shortly.'
+          : 'Bill requested! Our counter team has been notified for your bill.',
+        {
+          icon: isWaiter ? '🙋' : '🧾',
+          duration: 4000
+        }
+      )
       setTimeout(() => {
         setAlertSent(prev => ({ ...prev, [type]: false }))
       }, 30000)
     } catch (err) {
-      toast.error('Failed to notify staff. Please alert the counter.')
+      const serverMsg = err.response?.data?.message
+      toast.error(
+        serverMsg ||
+          (isWaiter
+            ? 'Could not reach staff right now. Please wave or visit the counter.'
+            : 'Could not request bill right now. Please visit the counter.')
+      )
     }
+  }
+
+  // Clean vector jsPDF fallback when html2canvas or hidden DOM receipt cannot render
+  const buildVectorReceiptPDF = (orderData, cafeData) => {
+    const pdf = new jsPDF('p', 'mm', 'a4')
+    const pageWidth = pdf.internal.pageSize.getWidth()
+    const margin = 18
+    let y = 22
+
+    pdf.setFont('helvetica', 'bold')
+    pdf.setFontSize(18)
+    pdf.text(String(cafeData?.name || 'Cafe Receipt'), pageWidth / 2, y, { align: 'center' })
+    y += 7
+
+    pdf.setFont('helvetica', 'normal')
+    pdf.setFontSize(10)
+    if (cafeData?.address) {
+      pdf.text(String(cafeData.address), pageWidth / 2, y, { align: 'center' })
+      y += 5
+    }
+    if (cafeData?.phone) {
+      pdf.text(`Phone: ${cafeData.phone}`, pageWidth / 2, y, { align: 'center' })
+      y += 5
+    }
+
+    y += 4
+    pdf.setDrawColor(210, 210, 210)
+    pdf.line(margin, y, pageWidth - margin, y)
+    y += 8
+
+    pdf.setFontSize(10)
+    pdf.text(`Token #: ${orderData.token_number || 'N/A'}`, margin, y)
+    pdf.text(`Table: ${orderData.table_number || 'Takeaway'}`, pageWidth - margin, y, { align: 'right' })
+    y += 6
+
+    pdf.text(`Order #: ${orderData.order_number || ''}`, margin, y)
+    const payStatus = `${(orderData.payment_method || 'cash').toUpperCase()} (${(orderData.payment_status || 'pending').toUpperCase()})`
+    pdf.text(`Payment: ${payStatus}`, pageWidth - margin, y, { align: 'right' })
+    y += 6
+
+    pdf.text(`Date: ${new Date(orderData.created_at || Date.now()).toLocaleString()}`, margin, y)
+    y += 10
+
+    pdf.setFont('helvetica', 'bold')
+    pdf.text('Item', margin, y)
+    pdf.text('Qty', pageWidth - 55, y, { align: 'right' })
+    pdf.text('Amount', pageWidth - margin, y, { align: 'right' })
+    y += 3
+    pdf.setDrawColor(30, 30, 30)
+    pdf.line(margin, y, pageWidth - margin, y)
+    y += 7
+
+    pdf.setFont('helvetica', 'normal')
+    ;(orderData.items || []).forEach(item => {
+      if (y > 265) {
+        pdf.addPage()
+        y = 20
+      }
+      const qty = Number(item.quantity || 1)
+      const price = Number(item.price || 0)
+      const lineTotal = (qty * price).toFixed(2)
+      const nameLines = pdf.splitTextToSize(String(item.name || 'Item'), pageWidth - margin * 2 - 50)
+      pdf.text(nameLines, margin, y)
+      pdf.text(String(qty), pageWidth - 55, y, { align: 'right' })
+      pdf.text(`Rs. ${lineTotal}`, pageWidth - margin, y, { align: 'right' })
+      y += Math.max(7, nameLines.length * 5.5)
+    })
+
+    y += 3
+    pdf.line(margin, y, pageWidth - margin, y)
+    y += 8
+
+    pdf.setFont('helvetica', 'bold')
+    pdf.setFontSize(13)
+    pdf.text('Total Amount:', pageWidth - 65, y, { align: 'right' })
+    pdf.text(`Rs. ${Number(orderData.total_amount || 0).toFixed(2)}`, pageWidth - margin, y, { align: 'right' })
+
+    y += 16
+    pdf.setFont('helvetica', 'normal')
+    pdf.setFontSize(10)
+    pdf.setTextColor(120, 120, 120)
+    pdf.text('Thank you for dining with us!', pageWidth / 2, y, { align: 'center' })
+
+    return pdf
   }
 
   // Download PDF Receipt
   const handleDownloadPDF = async () => {
-    if (!printRef.current) return
-    printRef.current.style.display = 'block'
+    if (!order || downloadingPdf) return
+    setDownloadingPdf(true)
+    setPdfFallbackError(false)
+
+    const fileName = `Invoice_${order.order_number || 'Order'}.pdf`
+
     try {
-      const canvas = await html2canvas(printRef.current, { scale: 2, backgroundColor: '#ffffff' })
-      const imgData = canvas.toDataURL('image/png')
-      const pdf = new jsPDF('p', 'mm', 'a4')
-      const pdfWidth = pdf.internal.pageSize.getWidth()
-      const pdfHeight = (canvas.height * pdfWidth) / canvas.width
-      pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight)
-      pdf.save(`Invoice_${order?.order_number || 'Order'}.pdf`)
+      if (printRef.current) {
+        printRef.current.style.position = 'fixed'
+        printRef.current.style.left = '-9999px'
+        printRef.current.style.top = '0'
+        printRef.current.style.display = 'block'
+        try {
+          const canvas = await html2canvas(printRef.current, {
+            scale: 2,
+            backgroundColor: '#ffffff',
+            useCORS: true
+          })
+          const imgData = canvas.toDataURL('image/png')
+          const pdf = new jsPDF('p', 'mm', 'a4')
+          const pdfWidth = pdf.internal.pageSize.getWidth()
+          const pdfHeight = (canvas.height * pdfWidth) / canvas.width
+          pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight)
+          pdf.save(fileName)
+          toast.success('Bill receipt downloaded! 📄')
+          return
+        } catch {
+          // Fall back to direct vector jsPDF receipt when canvas rendering fails
+        } finally {
+          printRef.current.style.display = 'none'
+          printRef.current.style.position = ''
+          printRef.current.style.left = ''
+          printRef.current.style.top = ''
+        }
+      }
+
+      const fallbackPdf = buildVectorReceiptPDF(order, cafeDetails)
+      fallbackPdf.save(fileName)
       toast.success('Bill receipt downloaded! 📄')
     } catch (err) {
-      toast.error('Failed to generate PDF')
+      console.error('PDF export error:', err)
+      setPdfFallbackError(true)
+      toast.error(
+        'Could not generate the PDF on this browser. Please visit the café counter to get a printed bill or PDF on WhatsApp.',
+        { duration: 6000 }
+      )
     } finally {
-      printRef.current.style.display = 'none'
+      setDownloadingPdf(false)
     }
   }
 
@@ -467,7 +600,7 @@ const OrderTrackingContent = () => {
               }}
             >
               {alertSent.waiter ? <CheckCircle2 size={16} /> : <Bell size={16} />}
-              <span>{alertSent.waiter ? 'Notified' : 'Call Waiter'}</span>
+              <span>{alertSent.waiter ? 'Waiter Called' : 'Call Waiter'}</span>
             </button>
 
             <button
@@ -491,7 +624,7 @@ const OrderTrackingContent = () => {
               }}
             >
               {alertSent.bill ? <CheckCircle2 size={16} /> : <Receipt size={16} />}
-              <span>{alertSent.bill ? 'Requested' : 'Request Bill'}</span>
+              <span>{alertSent.bill ? 'Bill Requested' : 'Request Bill'}</span>
             </button>
           </div>
 
@@ -559,6 +692,7 @@ const OrderTrackingContent = () => {
 
             <button
               onClick={handleDownloadPDF}
+              disabled={downloadingPdf}
               style={{
                 width: '100%',
                 padding: '13px',
@@ -568,7 +702,8 @@ const OrderTrackingContent = () => {
                 color: 'var(--text-primary)',
                 fontSize: 13,
                 fontWeight: 700,
-                cursor: 'pointer',
+                cursor: downloadingPdf ? 'wait' : 'pointer',
+                opacity: downloadingPdf ? 0.7 : 1,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -580,8 +715,71 @@ const OrderTrackingContent = () => {
               onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border-medium)'}
             >
               <FileText size={16} />
-              <span>Download PDF Receipt</span>
+              <span>{downloadingPdf ? 'Generating PDF...' : 'Download PDF Receipt'}</span>
             </button>
+
+            {pdfFallbackError && (
+              <div
+                role="alert"
+                style={{
+                  padding: '14px 16px',
+                  borderRadius: 14,
+                  background: 'rgba(245, 158, 11, 0.08)',
+                  border: '1px solid rgba(245, 158, 11, 0.35)',
+                  color: 'var(--text-primary)',
+                  fontSize: 12.5,
+                  lineHeight: 1.5,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                  <Store size={18} style={{ color: '#d97706', flexShrink: 0, marginTop: 2 }} />
+                  <div>
+                    <div style={{ fontWeight: 800, marginBottom: 2 }}>
+                      Unable to download PDF in this browser
+                    </div>
+                    <div style={{ color: 'var(--text-secondary)' }}>
+                      Please visit the café counter with Token{' '}
+                      <strong>#{order.token_number || 'N/A'}</strong> — our team will gladly give you a printed copy or send the PDF on WhatsApp.
+                    </div>
+                  </div>
+                </div>
+
+                {(() => {
+                  const digits = String(cafeDetails?.phone || '').replace(/[^\d]/g, '')
+                  if (!digits) return null
+                  const waPhone = digits.length === 10 ? `91${digits}` : digits
+                  const msg = encodeURIComponent(
+                    `Hi ${cafeDetails?.name || ''}, please send the PDF receipt for Order ${order.order_number} (Token #${order.token_number || 'N/A'}).`
+                  )
+                  return (
+                    <a
+                      href={`https://wa.me/${waPhone}?text=${msg}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
+                        padding: '9px 12px',
+                        borderRadius: 10,
+                        background: '#16a34a',
+                        color: '#ffffff',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        textDecoration: 'none'
+                      }}
+                    >
+                      <MessageCircle size={15} />
+                      <span>Get Receipt on WhatsApp</span>
+                    </a>
+                  )
+                })()}
+              </div>
+            )}
           </div>
 
         </div>

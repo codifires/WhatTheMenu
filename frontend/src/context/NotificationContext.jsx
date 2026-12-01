@@ -336,62 +336,97 @@ export const NotificationProvider = ({ children }) => {
 
     const cafeOwnerId = user?.id || user?._id
 
+    const isStaffWorkspaceRoute = () => {
+      const path = window.location.pathname || ''
+      return path.startsWith('/owner') || path.startsWith('/admin')
+    }
+
     // Café Owner Room Setup
     if (user.role !== 'superadmin' && cafeOwnerId) {
       socket.emit('join-cafe', cafeOwnerId)
 
       // 1. Real-time New Order Notification
-      socket.on('new-order', (order) => {
-        const orderNum = order.order_number || `#${String(order._id).slice(-4)}`
+      socket.on('new-order', (payload) => {
+        const order = payload?.order || payload || {}
+        const orderNum = order.order_number || (order._id ? `#${String(order._id).slice(-4)}` : '#New')
         const table = order.table_number ? `Table ${order.table_number}` : 'Takeaway'
-        const total = order.total_amount ? `₹${order.total_amount}` : ''
+        const total = order.total_amount !== undefined && order.total_amount !== null ? `₹${order.total_amount}` : ''
         const itemsCount = order.items?.length || 1
+        const msgParts = [table, `${itemsCount} ${itemsCount === 1 ? 'item' : 'items'}`]
+        if (total) msgParts.push(total)
 
         addNotification({
           id: `order_${order._id || Date.now()}`,
           title: `🛍️ New Order ${orderNum}`,
-          message: `${table} • ${itemsCount} ${itemsCount === 1 ? 'item' : 'items'} • ${total}`,
+          message: msgParts.join(' • '),
           type: 'order',
           link: '/owner/orders',
           meta: { orderId: order._id, orderNumber: orderNum, table: order.table_number },
           silent: true // prevent duplicate chime
         })
-        
-        playHardwareAlert('new-order')
 
-        toast.success(`🔔 New Order ${orderNum} received from ${table}!`, {
-          duration: 4500,
-          style: {
-            background: 'var(--bg-shell)',
-            border: '1px solid rgba(34, 197, 94, 0.4)',
-            color: 'var(--text-primary)',
-            fontWeight: 600
-          }
-        })
+        if (isStaffWorkspaceRoute()) {
+          playHardwareAlert('new-order')
+
+          toast.success(`🔔 New Order ${orderNum} received from ${table}!`, {
+            duration: 4500,
+            style: {
+              background: 'var(--bg-shell)',
+              border: '1px solid rgba(34, 197, 94, 0.4)',
+              color: 'var(--text-primary)',
+              fontWeight: 600
+            }
+          })
+        }
       })
 
       // 1.5 Real-time Staff Alert (Waiter/Bill)
       socket.on('staff-alert', (data) => {
+        const isWaiter = data?.type === 'waiter'
+        const locationLabel = data?.table_number ? `Table ${data.table_number}` : 'Takeaway'
+        const tokenSuffix = data?.token_number ? ` (Token #${data.token_number})` : ''
+        const customerName = data?.customer_name || 'Guest'
+        const title = isWaiter ? `🙋 Waiter Requested: ${locationLabel}` : `🧾 Bill Requested: ${locationLabel}`
+        const message = data?.message || (
+          isWaiter
+            ? `${customerName} at ${locationLabel}${tokenSuffix} is calling a waiter.`
+            : `${customerName} at ${locationLabel}${tokenSuffix} requested the bill.`
+        )
+
         addNotification({
-          id: `staff_alert_${Date.now()}`,
-          title: `🛎️ Staff Alert: ${data.table_number || 'Takeaway'}`,
-          message: `${data.customer_name || 'Customer'} requested ${data.type === 'waiter' ? 'a waiter' : 'the bill'}.`,
+          id: `staff_alert_${data?.type || 'alert'}_${Date.now()}`,
+          title,
+          message,
           type: 'system',
-          meta: { type: data.type, table: data.table_number },
+          link: '/owner/orders',
+          meta: {
+            type: data?.type,
+            table: data?.table_number,
+            orderNumber: data?.order_number,
+            tokenNumber: data?.token_number
+          },
           silent: true
         })
 
-        playHardwareAlert(data.type)
+        if (isStaffWorkspaceRoute()) {
+          playHardwareAlert(data?.type)
 
-        toast.error(`🛎️ ${data.customer_name || 'Customer'} at ${data.table_number || 'Takeaway'} requested ${data.type === 'waiter' ? 'a waiter' : 'the bill'}!`, {
-          duration: 6000,
-          style: {
-            background: 'var(--bg-shell)',
-            border: '1px solid rgba(239, 68, 68, 0.4)',
-            color: 'var(--text-primary)',
-            fontWeight: 700
-          }
-        })
+          toast(
+            isWaiter
+              ? `Waiter requested at ${locationLabel}${tokenSuffix} (${customerName})`
+              : `Bill requested at ${locationLabel}${tokenSuffix} (${customerName})`,
+            {
+              duration: 6000,
+              icon: isWaiter ? '🙋' : '🧾',
+              style: {
+                background: 'var(--bg-shell)',
+                border: isWaiter ? '1px solid rgba(245, 158, 11, 0.5)' : '1px solid rgba(59, 130, 246, 0.5)',
+                color: 'var(--text-primary)',
+                fontWeight: 700
+              }
+            }
+          )
+        }
       })
 
       // 2. Real-time Plan Activation / Renewal Notification
