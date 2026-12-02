@@ -43,14 +43,21 @@ const { requestIdMiddleware } = require('./middleware/requestId');
 const logger = require('./utils/logger');
 app.use(requestIdMiddleware);
 
-// HTTPS Enforcement in Production
+// HTTPS Enforcement in Production (validate Host against allowed origins to prevent Open Redirect)
 app.use((req, res, next) => {
   if (
     process.env.NODE_ENV === 'production' &&
     req.headers['x-forwarded-proto'] &&
     req.headers['x-forwarded-proto'] !== 'https'
   ) {
-    return res.redirect(301, `https://${req.headers.host}${req.url}`);
+    const allowedHosts = [...allowedOriginsSet]
+      .map(o => { try { return new URL(o).host; } catch { return null; } })
+      .filter(Boolean);
+    const reqHost = String(req.headers.host || '').split(',')[0].trim();
+    if (reqHost && (allowedHosts.includes(reqHost) || /^[a-z0-9-]+\.(onrender\.com|vercel\.app)$/i.test(reqHost))) {
+      return res.redirect(301, `https://${reqHost}${req.url}`);
+    }
+    return res.status(400).json({ success: false, message: 'HTTPS is required' });
   }
   next();
 });
@@ -120,8 +127,11 @@ const corsOriginChecker = (origin, callback) => {
     }
   }
 
-  // 3. Approved cloud production deployment domains (Vercel & Render)
-  if (/^https:\/\/.*\.vercel\.app$/.test(cleanOrigin) || /^https:\/\/.*\.onrender\.com$/.test(cleanOrigin)) {
+  // 3. Project-scoped cloud deployment domains (prevents arbitrary *.vercel.app / *.onrender.com credentialed CORS)
+  if (
+    /^https:\/\/[a-z0-9-]*on-the-menu[a-z0-9-]*\.vercel\.app$/i.test(cleanOrigin) ||
+    /^https:\/\/[a-z0-9-]*whatthemenu[a-z0-9-]*\.vercel\.app$/i.test(cleanOrigin)
+  ) {
     return callback(null, true);
   }
 
@@ -243,15 +253,26 @@ initOrderCleanupCron();
 const initPaymentReconciliationCron = require('./jobs/paymentReconciliationCron');
 initPaymentReconciliationCron(io);
 
-// In-memory sliding window rate-limiter for sensitive socket events
+// In-memory sliding window rate-limiter keyed by user/IP so disconnect+reconnect cannot reset limits
 const socketRateLimits = new Map();
 
 const checkSocketRateLimit = (socket, eventName, limit = 20, windowMs = 60000) => {
   const now = Date.now();
-  if (!socketRateLimits.has(socket.id)) {
-    socketRateLimits.set(socket.id, {});
+  const bucketKey = socket.user?.id
+    ? `u:${socket.user.id}`
+    : `ip:${socket.handshake?.headers?.['x-forwarded-for']?.split(',')[0]?.trim() || socket.handshake?.address || socket.id}`;
+
+  if (socketRateLimits.size > 5000) {
+    for (const [k, entry] of socketRateLimits.entries()) {
+      const allExpired = Object.values(entry).every(v => now > v.resetTime);
+      if (allExpired) socketRateLimits.delete(k);
+    }
   }
-  const clientLimits = socketRateLimits.get(socket.id);
+
+  if (!socketRateLimits.has(bucketKey)) {
+    socketRateLimits.set(bucketKey, {});
+  }
+  const clientLimits = socketRateLimits.get(bucketKey);
   if (!clientLimits[eventName] || now > clientLimits[eventName].resetTime) {
     clientLimits[eventName] = { count: 1, resetTime: now + windowMs };
     return true;
@@ -287,9 +308,12 @@ io.use(async (socket, next) => {
 
     // Check account status and active session in database
     if (decoded.role === 'superadmin') {
-      const admin = await Admin.findById(decoded.id).select('_id email role');
+      const admin = await Admin.findById(decoded.id).select('_id email role token_version');
       if (!admin) {
         return next(new Error('Authentication failed: Admin account does not exist'));
+      }
+      if (decoded.tv !== undefined && decoded.tv !== (admin.token_version || 0)) {
+        return next(new Error('Authentication failed: Admin session has been logged out'));
       }
       socket.user = Object.freeze({
         id: String(admin._id),
@@ -298,7 +322,7 @@ io.use(async (socket, next) => {
         exp: decoded.exp
       });
     } else if (decoded.role === 'owner') {
-      const cafe = await Cafe.findById(decoded.id).select('_id is_active active_sessions name');
+      const cafe = await Cafe.findById(decoded.id).select('_id is_active +active_sessions name');
       if (!cafe) {
         return next(new Error('Authentication failed: Café account does not exist'));
       }
@@ -500,13 +524,23 @@ io.on('connection', (socket) => {
       }
     } else if (cleanSessionId.startsWith('order-')) {
       const targetOrderNumber = cleanSessionId.replace('order-', '');
-      const order = await Order.findOne({ order_number: targetOrderNumber }).select('_id cafe_id');
-      if (!order) {
-        socket.emit('socket-error', { code: 'NOT_FOUND', message: 'Order session not found' });
+      try {
+        const order = await Order.findOne({ order_number: targetOrderNumber }).select('_id cafe_id');
+        if (!order) {
+          socket.emit('socket-error', { code: 'NOT_FOUND', message: 'Order session not found' });
+          return;
+        }
+        if (socket.user && socket.user.role === 'owner' && String(order.cafe_id) !== String(socket.user.id)) {
+          socket.emit('socket-error', { code: 'FORBIDDEN', message: 'Forbidden: Payment session belongs to another café' });
+          return;
+        }
+      } catch (err) {
+        socket.emit('socket-error', { code: 'INTERNAL_ERROR', message: 'Could not verify order session' });
         return;
       }
-      if (socket.user && socket.user.role === 'owner' && String(order.cafe_id) !== String(socket.user.id)) {
-        socket.emit('socket-error', { code: 'FORBIDDEN', message: 'Forbidden: Payment session belongs to another café' });
+    } else if (cleanSessionId.startsWith('sess_')) {
+      if (!socket.user) {
+        socket.emit('socket-error', { code: 'UNAUTHORIZED', message: 'Authentication required for payment session' });
         return;
       }
     }

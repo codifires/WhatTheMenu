@@ -71,7 +71,7 @@ const errorHandler = (err, req, res, next) => {
     } else {
       clientMessage = err.message || 'File upload error';
     }
-  } else if (err.message && err.message.includes('Only image files')) {
+  } else if (err.message && (err.message.includes('Only image files') || err.message.includes('Only valid image files') || err.message.includes('Invalid filename') || err.message.includes('Invalid file'))) {
     statusCode = 400;
     errorCode = 'INVALID_FILE_TYPE';
     clientMessage = err.message;

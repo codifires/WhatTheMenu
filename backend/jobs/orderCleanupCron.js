@@ -11,8 +11,10 @@ const initOrderCleanupCron = () => {
       fifteenDaysAgo.setDate(fifteenDaysAgo.getDate() - 15);
       
       const result = await Order.deleteMany({
-        order_status: { $in: ['completed', 'cancelled', 'failed'] },
-        created_at: { $lt: fifteenDaysAgo }
+        $or: [
+          { order_status: 'cancelled', created_at: { $lt: fifteenDaysAgo } },
+          { payment_status: 'failed', order_status: 'new', created_at: { $lt: fifteenDaysAgo } }
+        ]
       });
       
       if (result.deletedCount > 0) {

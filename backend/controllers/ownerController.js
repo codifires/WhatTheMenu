@@ -13,8 +13,11 @@ const SubscriptionHistory = require('../models/SubscriptionHistory');
 const SubscriptionRequest = require('../models/SubscriptionRequest');
 const Settings = require('../models/Settings');
 const { generateQRCode } = require('../utils/qrcode');
-const { getStartOfBusinessDay, getEndOfBusinessDay } = require('../utils/dateTime');
+const { DEFAULT_TIMEZONE, getStartOfBusinessDay, getEndOfBusinessDay } = require('../utils/dateTime');
 const { isValidOrderStatusTransition, isValidPaymentStatusTransition } = require('../utils/orderStateMachine');
+
+const escapeRegex = (str) => String(str ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const ALLOWED_THEMES = ['classic', 'midnight', 'blackgold', 'forest', 'rose'];
 
 // ============ DASHBOARD ============
 
@@ -149,7 +152,7 @@ const createCategory = async (req, res, next) => {
 
     const existingCategory = await Category.findOne({ 
       cafe_id: req.user._id, 
-      name: { $regex: new RegExp(`^${name}$`, 'i') } 
+      name: { $regex: new RegExp(`^${escapeRegex(name)}$`, 'i') } 
     });
     if (existingCategory) {
       return res.status(400).json({ success: false, message: 'Category with this name already exists' });
@@ -180,7 +183,7 @@ const updateCategory = async (req, res, next) => {
     if (req.body.name) {
       const existingCategory = await Category.findOne({ 
         cafe_id: req.user._id, 
-        name: { $regex: new RegExp(`^${req.body.name}$`, 'i') },
+        name: { $regex: new RegExp(`^${escapeRegex(req.body.name)}$`, 'i') },
         _id: { $ne: req.params.id }
       });
       if (existingCategory) {
@@ -286,9 +289,22 @@ const createMenuItem = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Invalid category: category does not belong to this café' });
     }
 
+    // Enforce plan menu-item cap
+    const planName = req.user.subscription?.plan_name || 'starter';
+    const maxItems = planName === 'pro_plus' ? Infinity : planName === 'pro' ? 100 : 25;
+    if (Number.isFinite(maxItems)) {
+      const currentCount = await MenuItem.countDocuments({ cafe_id: req.user._id });
+      if (currentCount >= maxItems) {
+        return res.status(403).json({
+          success: false,
+          message: `Your ${planName} plan supports up to ${maxItems} menu items. Upgrade to add more.`
+        });
+      }
+    }
+
     const existingItem = await MenuItem.findOne({ 
       cafe_id: req.user._id, 
-      name: { $regex: new RegExp(`^${name}$`, 'i') } 
+      name: { $regex: new RegExp(`^${escapeRegex(name)}$`, 'i') } 
     });
     if (existingItem) {
       return res.status(400).json({ success: false, message: 'Menu item with this name already exists' });
@@ -326,7 +342,7 @@ const updateMenuItem = async (req, res, next) => {
     if (req.body.name) {
       const existingItem = await MenuItem.findOne({ 
         cafe_id: req.user._id, 
-        name: { $regex: new RegExp(`^${req.body.name}$`, 'i') },
+        name: { $regex: new RegExp(`^${escapeRegex(req.body.name)}$`, 'i') },
         _id: { $ne: req.params.id }
       });
       if (existingItem) {
@@ -370,12 +386,12 @@ const deleteMenuItem = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Menu item not found' });
     }
 
-    // Safely clean up Cloudinary storage asset if hosted on Cloudinary
+    // Safely clean up Cloudinary storage asset ONLY if owned by this café tenant folder
     if (item.image && item.image.includes('cloudinary.com')) {
       try {
         const upload = require('../middleware/upload');
         const matches = item.image.match(/\/upload\/(?:v\d+\/)?(.+?)\.[a-zA-Z0-9]+$/);
-        if (matches && matches[1]) {
+        if (matches && matches[1] && matches[1].startsWith(`qrmenu/cafe_${req.user._id}/`)) {
           await upload.cloudinary.uploader.destroy(matches[1]);
         }
       } catch (cErr) {
@@ -596,44 +612,45 @@ const getRevenueHistory = async (req, res, next) => {
   try {
     const cafeId = req.user._id;
     const { view = 'monthly', year, month } = req.query;
+    const targetYear = Number(year) || new Date().getFullYear();
 
     let matchStage = { cafe_id: cafeId };
 
     if (view === 'monthly' && year) {
       // Specific year: group by month
-      const startOfYear = new Date(Number(year), 0, 1);
-      const endOfYear   = new Date(Number(year), 11, 31, 23, 59, 59, 999);
+      const startOfYear = getStartOfBusinessDay(new Date(Date.UTC(targetYear, 0, 1)));
+      const endOfYear   = getEndOfBusinessDay(new Date(Date.UTC(targetYear, 11, 31)));
       matchStage.payment_date = { $gte: startOfYear, $lte: endOfYear };
     } else if (view === 'daily' && year && month) {
       // Specific month in a year: group by day
-      const startOfMonth = new Date(Number(year), Number(month) - 1, 1);
-      const endOfMonth   = new Date(Number(year), Number(month), 0, 23, 59, 59, 999);
+      const targetMonth = Number(month);
+      const lastDay = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
+      const startOfMonth = getStartOfBusinessDay(new Date(Date.UTC(targetYear, targetMonth - 1, 1)));
+      const endOfMonth   = getEndOfBusinessDay(new Date(Date.UTC(targetYear, targetMonth - 1, lastDay)));
       matchStage.payment_date = { $gte: startOfMonth, $lte: endOfMonth };
     } else if (view === 'yearly') {
       // Last 5 years: group by year
-      const fiveYearsAgo = new Date();
-      fiveYearsAgo.setFullYear(fiveYearsAgo.getFullYear() - 4);
-      fiveYearsAgo.setMonth(0); fiveYearsAgo.setDate(1); fiveYearsAgo.setHours(0, 0, 0, 0);
-      matchStage.payment_date = { $gte: fiveYearsAgo };
+      const startFiveYears = getStartOfBusinessDay(new Date(Date.UTC(new Date().getFullYear() - 4, 0, 1)));
+      matchStage.payment_date = { $gte: startFiveYears };
     }
 
     let groupId;
     let sortStage;
     if (view === 'yearly') {
-      groupId = { year: { $year: '$payment_date' } };
+      groupId = { year: { $year: { date: '$payment_date', timezone: DEFAULT_TIMEZONE } } };
       sortStage = { '_id.year': -1 };
     } else if (view === 'daily') {
       groupId = {
-        year:  { $year:  '$payment_date' },
-        month: { $month: '$payment_date' },
-        day:   { $dayOfMonth: '$payment_date' }
+        year:  { $year:  { date: '$payment_date', timezone: DEFAULT_TIMEZONE } },
+        month: { $month: { date: '$payment_date', timezone: DEFAULT_TIMEZONE } },
+        day:   { $dayOfMonth: { date: '$payment_date', timezone: DEFAULT_TIMEZONE } }
       };
       sortStage = { '_id.year': -1, '_id.month': -1, '_id.day': -1 };
     } else {
       // monthly (default)
       groupId = {
-        year:  { $year:  '$payment_date' },
-        month: { $month: '$payment_date' }
+        year:  { $year:  { date: '$payment_date', timezone: DEFAULT_TIMEZONE } },
+        month: { $month: { date: '$payment_date', timezone: DEFAULT_TIMEZONE } }
       };
       sortStage = { '_id.year': -1, '_id.month': -1 };
     }
@@ -647,7 +664,7 @@ const getRevenueHistory = async (req, res, next) => {
     // Available years (for year picker dropdown)
     const availableYearsAgg = await OrderRevenue.aggregate([
       { $match: { cafe_id: cafeId } },
-      { $group: { _id: { year: { $year: '$payment_date' } } } },
+      { $group: { _id: { year: { $year: { date: '$payment_date', timezone: DEFAULT_TIMEZONE } } } } },
       { $sort: { '_id.year': -1 } }
     ]);
 
@@ -678,7 +695,15 @@ const getRevenueHistory = async (req, res, next) => {
 const resolveFrontendUrl = (req) => {
   let fe = process.env.FRONTEND_URL;
   if (!fe || fe === '*' || fe.includes('*')) {
-    fe = req.headers.origin || (req.headers.referer ? new URL(req.headers.referer).origin : 'http://localhost:3000');
+    let refererOrigin = null;
+    if (req.headers.referer) {
+      try {
+        refererOrigin = new URL(req.headers.referer).origin;
+      } catch (_) {}
+    }
+    fe = req.headers.origin || refererOrigin || 'http://localhost:3000';
+  } else if (fe.includes(',')) {
+    fe = fe.split(',')[0].trim();
   }
   return fe.replace(/\/$/, '');
 };
@@ -755,16 +780,55 @@ const getFeedback = async (req, res, next) => {
 // @route   PUT /api/owner/settings
 const updateSettings = async (req, res, next) => {
   try {
-    const { name, email, phone, address, tax_percentage, razorpay_key_id, razorpay_key_secret, razorpay_webhook_secret, billing_settings, slug } = req.body;
-      const updateData = {};
+    const {
+      name,
+      email,
+      phone,
+      address,
+      tagline,
+      opening_hours,
+      is_open,
+      upi_id,
+      tax_percentage,
+      razorpay_key_id,
+      razorpay_key_secret,
+      razorpay_webhook_secret,
+      billing_settings,
+      slug
+    } = req.body;
+    const updateData = {};
 
-      if (billing_settings !== undefined) {
+    if (billing_settings !== undefined) {
+      let parsedBilling = billing_settings;
+      if (typeof billing_settings === 'string') {
         try {
-          updateData.billing_settings = typeof billing_settings === 'string' ? JSON.parse(billing_settings) : billing_settings;
+          parsedBilling = JSON.parse(billing_settings);
         } catch (e) {
-          updateData.billing_settings = billing_settings;
+          return res.status(400).json({ success: false, message: 'Invalid billing_settings JSON format' });
         }
       }
+      if (!parsedBilling || typeof parsedBilling !== 'object' || Array.isArray(parsedBilling)) {
+        return res.status(400).json({ success: false, message: 'billing_settings must be an object' });
+      }
+      const allowedFormats = ['standard', 'minimal', 'detailed'];
+      const cleanBilling = {};
+      if (parsedBilling.format !== undefined) {
+        if (!allowedFormats.includes(parsedBilling.format)) {
+          return res.status(400).json({ success: false, message: 'Invalid receipt format' });
+        }
+        cleanBilling.format = parsedBilling.format;
+      }
+      if (parsedBilling.tax_number !== undefined) {
+        cleanBilling.tax_number = String(parsedBilling.tax_number || '').trim().slice(0, 50);
+      }
+      if (parsedBilling.thank_you_message !== undefined) {
+        cleanBilling.thank_you_message = String(parsedBilling.thank_you_message || '').trim().slice(0, 200);
+      }
+      updateData.billing_settings = {
+        ...(req.user.billing_settings?.toObject ? req.user.billing_settings.toObject() : req.user.billing_settings || {}),
+        ...cleanBilling
+      };
+    }
 
     if (slug !== undefined) {
       if (!/^[a-z0-9-]+$/.test(slug)) {
@@ -789,12 +853,16 @@ const updateSettings = async (req, res, next) => {
       const Admin = require('../models/Admin');
       const existingAdmin = await Admin.findOne({ email: emailLower });
       if (existingAdmin) {
-         return res.status(400).json({ success: false, message: 'This email is already in use' });
+        return res.status(400).json({ success: false, message: 'This email is already in use' });
       }
       updateData.email = emailLower;
     }
     if (phone !== undefined) updateData.phone = phone;
     if (address !== undefined) updateData.address = address;
+    if (tagline !== undefined) updateData.tagline = tagline;
+    if (opening_hours !== undefined) updateData.opening_hours = opening_hours;
+    if (is_open !== undefined) updateData.is_open = is_open === true || is_open === 'true';
+    if (upi_id !== undefined) updateData.upi_id = upi_id;
     if (tax_percentage !== undefined) updateData.tax_percentage = tax_percentage;
     if (razorpay_key_id !== undefined) updateData.razorpay_key_id = razorpay_key_id;
     if (razorpay_key_secret !== undefined && razorpay_key_secret.trim() !== '') {
@@ -810,8 +878,8 @@ const updateSettings = async (req, res, next) => {
     const cafe = await Cafe.findByIdAndUpdate(
       req.user._id,
       updateData,
-      { new: true }
-    ).select('-password -razorpay_key_secret -razorpay_webhook_secret');
+      { new: true, runValidators: true }
+    ).select('-password -razorpay_key_secret -razorpay_webhook_secret -active_sessions');
 
     res.json({ success: true, data: cafe });
   } catch (error) {
@@ -836,16 +904,17 @@ const getGlobalMedia = async (req, res, next) => {
 
 
 
-const updateThemeSettings = async (req, res) => {
+const updateThemeSettings = async (req, res, next) => {
   try {
     const { active_theme, unlock_theme } = req.body;
-    const Cafe = require('../models/Cafe'); // ensure Cafe is required if not globally
     const cafe = await Cafe.findById(req.user.id);
     if (!cafe) {
       return res.status(404).json({ success: false, message: 'Cafe not found' });
     }
 
-    const plan = cafe.subscription?.plan_name || 'starter';
+    const isSubExpired = cafe.subscription?.end_date && new Date(cafe.subscription.end_date) <= new Date();
+    const isSubActive = cafe.subscription_status === 'active' && !isSubExpired;
+    const plan = isSubActive ? (cafe.subscription?.plan_name || 'starter') : 'starter';
     let maxThemes = 1;
     if (plan === 'pro') maxThemes = 3;
     if (plan === 'pro_plus') maxThemes = 5;
@@ -853,24 +922,32 @@ const updateThemeSettings = async (req, res) => {
     if (!cafe.theme_settings) {
       cafe.theme_settings = { active_theme: 'classic', unlocked_themes: ['classic'] };
     }
-    
-    // Safety fallback
+
     if (!cafe.theme_settings.unlocked_themes || cafe.theme_settings.unlocked_themes.length === 0) {
-        cafe.theme_settings.unlocked_themes = ['classic'];
-      }
-      
-      const actualUnlockedThemes = cafe.theme_settings.unlocked_themes.slice(0, maxThemes);
+      cafe.theme_settings.unlocked_themes = ['classic'];
+    }
+
+    if (unlock_theme && !ALLOWED_THEMES.includes(unlock_theme)) {
+      return res.status(400).json({ success: false, message: 'Invalid theme identifier' });
+    }
+    if (active_theme && !ALLOWED_THEMES.includes(active_theme)) {
+      return res.status(400).json({ success: false, message: 'Invalid theme identifier' });
+    }
+
+    const actualUnlockedThemes = cafe.theme_settings.unlocked_themes
+      .filter(t => ALLOWED_THEMES.includes(t))
+      .slice(0, maxThemes);
 
     if (unlock_theme && !actualUnlockedThemes.includes(unlock_theme)) {
       if (actualUnlockedThemes.length >= maxThemes) {
         return res.status(403).json({ success: false, message: `Your ${plan} plan only allows ${maxThemes} theme(s). Please upgrade to unlock more.` });
       }
-      cafe.theme_settings.unlocked_themes.push(unlock_theme);
+      cafe.theme_settings.unlocked_themes = [...actualUnlockedThemes, unlock_theme];
     }
 
     if (active_theme) {
       if (!actualUnlockedThemes.includes(active_theme) && active_theme !== unlock_theme) {
-         return res.status(403).json({ success: false, message: 'Theme is locked. Unlock it first.' });
+        return res.status(403).json({ success: false, message: 'Theme is locked. Unlock it first.' });
       }
       cafe.theme_settings.active_theme = active_theme;
     }
@@ -879,8 +956,7 @@ const updateThemeSettings = async (req, res) => {
     await cafe.save();
     res.status(200).json({ success: true, data: cafe.theme_settings });
   } catch (error) {
-    console.error('Update Theme Settings Error:', error);
-    res.status(500).json({ success: false, message: 'Server error updating theme settings' });
+    next(error);
   }
 };
 

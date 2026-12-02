@@ -9,16 +9,22 @@ const sendEmail = require('../utils/sendEmail');
 const { resetPasswordTemplate } = require('../utils/emailTemplates');
 const logger = require('../utils/logger');
 
-// Helper to determine clean Frontend URL for emails
+// Helper to determine clean Frontend URL for emails (never trust arbitrary unvalidated Host headers)
 const getCleanFrontendUrl = (req) => {
-  if (process.env.FRONTEND_URL && process.env.FRONTEND_URL !== '*' && !process.env.FRONTEND_URL.includes('*')) {
-    return process.env.FRONTEND_URL.replace(/\/$/, '');
+  const configured = process.env.FRONTEND_URL || process.env.ALLOWED_ORIGINS || '';
+  const firstValid = configured
+    .split(',')
+    .map(s => s.trim().replace(/\/$/, ''))
+    .find(s => s && !s.includes('*') && /^https?:\/\//i.test(s));
+  if (firstValid) return firstValid;
+
+  if (process.env.NODE_ENV !== 'production') {
+    const host = req.get('host') || 'localhost:5000';
+    const protocol = req.protocol || 'http';
+    const feHost = host.includes('5000') ? host.replace('5000', '5173') : host;
+    return `${protocol}://${feHost}`;
   }
-  const host = req.get('host') || 'localhost:5000';
-  const protocol = req.protocol || 'http';
-  // Common dev mapping: 5000 -> 5173 (Vite frontend)
-  const feHost = host.includes('5000') ? host.replace('5000', '5173') : host;
-  return `${protocol}://${feHost}`;
+  return 'https://whatthemenu.com';
 };
 
 // @desc    Forgot password
@@ -32,8 +38,8 @@ const forgotPassword = async (req, res, next) => {
 
     const cafe = await Cafe.findOne({ email: rawEmail });
 
-    // Prevent account enumeration by returning identical success response whether email exists or not
-    if (!cafe) {
+    // Prevent account enumeration and skip deactivated/demo accounts
+    if (!cafe || cafe.is_active === false || cafe.email === 'cafe@demo.com') {
       return res.status(200).json({
         success: true,
         message: 'If an account with that email exists, password reset instructions have been sent.'
@@ -96,16 +102,22 @@ const setPassword = async (req, res, next) => {
       .update(rawToken)
       .digest('hex');
 
-    // Find user by token and check expiry (select fields explicitly since they have select: false)
     const cafe = await Cafe.findOne({
       resetPasswordToken,
       resetPasswordExpire: { $gt: Date.now() }
-    }).select('+password +resetPasswordToken +resetPasswordExpire');
+    }).select('+password +resetPasswordToken +resetPasswordExpire +active_sessions');
 
     if (!cafe) {
       return res.status(400).json({
         success: false,
         message: 'Invalid or expired password reset token'
+      });
+    }
+
+    if (cafe.is_active === false) {
+      return res.status(403).json({
+        success: false,
+        message: 'Account has been deactivated. Please contact platform administration.'
       });
     }
 
@@ -121,6 +133,11 @@ const setPassword = async (req, res, next) => {
       last_active: Date.now()
     }];
     await cafe.save();
+
+    const io = req.app?.get?.('io');
+    if (io && typeof io.in === 'function') {
+      io.in(`cafe-${cafe._id}`).disconnectSockets(true);
+    }
 
     res.json({
       success: true,
@@ -160,7 +177,7 @@ const login = async (req, res, next) => {
 
     // If not admin, check cafe owner
     if (!user) {
-      user = await Cafe.findOne({ email }).select('+password');
+      user = await Cafe.findOne({ email }).select('+password +active_sessions');
       role = 'owner';
     }
 
@@ -245,8 +262,8 @@ const login = async (req, res, next) => {
       });
     }
 
-    // For admin, login successfully directly
-    const token = generateToken(user._id, role);
+    // For admin, include token_version so logout invalidates existing admin JWTs
+    const token = generateToken(user._id, role, user.token_version || 0);
     return res.json({
       success: true,
       data: {
@@ -333,6 +350,8 @@ const logout = async (req, res, next) => {
         req.user.active_sessions = req.user.active_sessions.filter(s => s.token !== token);
         await req.user.save({ validateBeforeSave: false });
       }
+    } else if (req.user && req.user.role === 'superadmin') {
+      await Admin.updateOne({ _id: req.user._id }, { $inc: { token_version: 1 } });
     }
     res.json({
       success: true,
@@ -388,7 +407,8 @@ const register = async (req, res, next) => {
     }
 
     const cafeExists = await Cafe.findOne({ email });
-    if (cafeExists) {
+    const adminExists = await Admin.findOne({ email });
+    if (cafeExists || adminExists) {
       return res.status(400).json({
         success: false,
         message: 'A café with this email already exists'

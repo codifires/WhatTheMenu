@@ -30,41 +30,50 @@ const startSubscriptionCron = () => {
 
       if (expiringSubscriptions.length === 0) {
         console.log('No subscriptions expiring in 3 days.');
-        return;
-      }
+      } else {
+        console.log(`Found ${expiringSubscriptions.length} subscriptions expiring in 3 days. Sending emails...`);
 
-      console.log(`Found ${expiringSubscriptions.length} subscriptions expiring in 3 days. Sending emails...`);
+        for (const sub of expiringSubscriptions) {
+          const cafe = sub.cafe_id;
+          if (!cafe || !cafe.email) continue;
 
-      for (const sub of expiringSubscriptions) {
-        const cafe = sub.cafe_id;
-        if (!cafe || !cafe.email) continue;
+          const emailOptions = {
+            email: cafe.email,
+            subject: 'Action Required: Your QRMenu Subscription is Expiring Soon',
+            message: `Your subscription is expiring on ${sub.end_date.toLocaleDateString()}. Please renew to continue using the service.`,
+            html: subscriptionExpiryTemplate(cafe.name, sub.end_date)
+          };
 
-        const emailOptions = {
-          email: cafe.email,
-          subject: 'Action Required: Your QRMenu Subscription is Expiring Soon',
-          message: `Your subscription is expiring on ${sub.end_date.toLocaleDateString()}. Please renew to continue using the service.`,
-          html: subscriptionExpiryTemplate(cafe.name, sub.end_date)
-        };
-
-        try {
-          await sendEmail(emailOptions);
-          console.log(`Sent expiry reminder to ${cafe.email}`);
-        } catch (emailErr) {
-          console.error(`Failed to send expiry reminder to ${cafe.email}:`, emailErr);
+          try {
+            await sendEmail(emailOptions);
+            console.log(`Sent expiry reminder to ${cafe.email}`);
+          } catch (emailErr) {
+            console.error(`Failed to send expiry reminder to ${cafe.email}:`, emailErr);
+          }
         }
       }
 
-      // --- Upcoming Plan Rollover Logic ---
+      // --- Upcoming Plan Rollover & Expiry Logic (always runs regardless of 3-day reminder count) ---
       console.log('Checking for expired subscriptions to roll over...');
       const now = new Date();
-      
+      const oneDayGraceAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+
       const expiredCafes = await Cafe.find({
-        'subscription.status': 'active',
-        'subscription.end_date': { $lte: now },
-        // Skip cafés with active Razorpay subscriptions — Razorpay handles billing via webhooks
         $or: [
-          { razorpay_subscription_id: { $exists: false } },
-          { razorpay_subscription_id: '' }
+          {
+            'subscription.status': 'active',
+            'subscription.end_date': { $lte: now },
+            $or: [
+              { razorpay_subscription_id: { $exists: false } },
+              { razorpay_subscription_id: '' }
+            ]
+          },
+          // Also expire cafés whose Razorpay subscription passed end_date by >24h without a renewal webhook
+          {
+            'subscription.status': 'active',
+            'subscription.end_date': { $lte: oneDayGraceAgo },
+            razorpay_subscription_id: { $exists: true, $ne: '' }
+          }
         ]
       });
 

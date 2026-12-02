@@ -73,12 +73,29 @@ const authIpLimiter = rateLimit({
   ...(sharedStore && { store: sharedStore })
 });
 
+// Normalize email identically to express-validator .normalizeEmail() so dot/+ variants share one limit bucket
+const normalizeKeyEmail = (raw) => {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().toLowerCase();
+  const atIdx = trimmed.indexOf('@');
+  if (atIdx <= 0) return trimmed;
+  let local = trimmed.slice(0, atIdx);
+  let domain = trimmed.slice(atIdx + 1);
+  if (domain === 'googlemail.com') domain = 'gmail.com';
+  if (domain === 'gmail.com') {
+    const plusIdx = local.indexOf('+');
+    if (plusIdx !== -1) local = local.slice(0, plusIdx);
+    local = local.replace(/\./g, '');
+  }
+  return `${local}@${domain}`;
+};
+
 // Key generator for account + IP scoped limiting
 const authKeyGenerator = (req, res) => {
   const ip = (typeof rateLimit.ipKeyGenerator === 'function')
     ? rateLimit.ipKeyGenerator(req, res)
     : (req.ip || 'unknown-ip');
-  const email = (typeof req.body?.email === 'string') ? req.body.email.trim().toLowerCase() : '';
+  const email = normalizeKeyEmail(req.body?.email);
   return `${ip}_${email}`;
 };
 

@@ -52,11 +52,11 @@ const PaymentManagement = () => {
   const handleMarkPaymentReceived = async (orderId) => {
     setProcessingId(orderId)
     try {
-      await ownerAPI.updateOrderStatus(orderId, { payment_status: 'received' })
+      await ownerAPI.updatePaymentStatus(orderId, { payment_status: 'received' })
       toast.success('Payment marked as received!')
       fetchOrders()
-    } catch {
-      toast.error('Failed to update payment status')
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update payment status')
     } finally {
       setProcessingId(null)
     }
@@ -80,7 +80,7 @@ const PaymentManagement = () => {
       if (!q) return true
       return (
         o.order_number?.toLowerCase().includes(q) ||
-        String(o.daily_order_token).includes(q) ||
+        String(o.token_number || o.daily_order_token || '').includes(q) ||
         String(o.table_number).toLowerCase().includes(q) ||
         o.customer_name?.toLowerCase().includes(q) ||
         o.payment_utr?.toLowerCase().includes(q)
@@ -275,7 +275,7 @@ const PaymentManagement = () => {
                     <tr key={order._id} className="hover:bg-[var(--bg-card-hover)] transition-colors">
                       <td className="py-3.5 px-5">
                         <span className="font-bold text-indigo-400 font-heading">
-                          #{order.daily_order_token || order.order_number?.slice(-3)}
+                          #{String(order.token_number || order.daily_order_token || order.order_number?.slice(-3)).replace(/^#/, '')}
                         </span>
                         <span className="text-[11px] text-[var(--text-tertiary)] block font-mono">
                           #{order.order_number}

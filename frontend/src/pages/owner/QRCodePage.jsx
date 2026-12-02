@@ -138,13 +138,19 @@ const QRCodePage = () => {
     const printWindow = window.open('', '_blank')
     if (!printWindow) return
 
+    const esc = (v) => String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+
     const tableLabel = selectedTab === 'table' && tableNumber.trim() ? `Table ${tableNumber.trim()}` : null
 
     printWindow.document.write(`
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Print Menu Standee - ${user?.cafe_name || 'Café'}</title>
+          <title>Print Menu Standee - ${esc(user?.cafe_name || 'Café')}</title>
           <style>
             @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@700;800;900&family=Inter:wght@400;500;600;700&display=swap');
             body {
@@ -234,15 +240,15 @@ const QRCodePage = () => {
         </head>
         <body>
           <div class="standee">
-            <h1 class="cafe-title">${user?.cafe_name || 'Our Digital Menu'}</h1>
+            <h1 class="cafe-title">${esc(user?.cafe_name || 'Our Digital Menu')}</h1>
             <p class="sub-title">Contactless Mobile Ordering</p>
-            ${tableLabel ? `<div class="table-badge">${tableLabel}</div>` : ''}
+            ${tableLabel ? `<div class="table-badge">${esc(tableLabel)}</div>` : ''}
             <div class="qr-wrapper">
               <img src="https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(liveMenuUrl)}" width="240" height="240" alt="QR Menu" />
             </div>
             <div class="action-title">Scan to View Menu & Order</div>
             <p class="instruction">Point your mobile camera at the QR code above</p>
-            <p class="url-text">${liveMenuUrl}</p>
+            <p class="url-text">${esc(liveMenuUrl)}</p>
             <div class="footer-branding">Powered by WhatTheMenu</div>
           </div>
           <script>

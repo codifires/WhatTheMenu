@@ -61,18 +61,6 @@ const CustomerMenu = () => {
   const { addItem, items: cartItems, updateQuantity, removeItem } = useCart()
 
   useEffect(() => {
-    if (searchParams.get('withCart') === 'true' && cartItems.length === 0) {
-      addItem({
-        _id: 'item_wrap_1',
-        name: 'Spicy Chicken Tikka Wrap',
-        price: 25,
-        is_veg: false,
-        image: 'https://images.unsplash.com/photo-1626700051175-6818013e1d4f?w=500&auto=format&fit=crop&q=80'
-      }, cafeId)
-    }
-  }, [searchParams, cartItems.length, cafeId, addItem])
-
-  useEffect(() => {
     fetchMenu()
     
     // Live Availability Updates from Owner Dashboard
@@ -173,6 +161,10 @@ const CustomerMenu = () => {
   }
 
   const handleAddToCart = (item) => {
+    if (cafe?.is_open === false) {
+      toast.error('This restaurant is currently closed and not accepting orders.')
+      return
+    }
     if (item.availability === false) {
       toast.error('Sorry, this dish is currently sold out.')
       return

@@ -64,7 +64,7 @@ const toggleAvailabilityValidator = [
 ];
 
 const getOrdersValidator = [
-  query('status').optional().isIn(['pending', 'accepted', 'preparing', 'ready', 'completed', 'cancelled']).withMessage('Invalid order status filter'),
+  query('status').optional().isIn(['new', 'pending', 'accepted', 'preparing', 'ready', 'completed', 'cancelled']).withMessage('Invalid order status filter'),
   query('date').optional().matches(/^(today|\d{4}-\d{2}-\d{2})$/).withMessage('Date must be "today" or YYYY-MM-DD'),
   query('page').optional().isInt({ min: 1, max: 10000 }).withMessage('Page must be a positive integer'),
   query('limit').optional().isInt({ min: 1, max: 100 }).withMessage('Limit must be between 1 and 100'),
@@ -74,7 +74,7 @@ const getOrdersValidator = [
 const orderStatusValidator = [
   param('id').isMongoId().withMessage('Valid order ID required'),
   checkExact([
-    body('order_status').isIn(['pending', 'accepted', 'preparing', 'ready', 'completed', 'cancelled']).withMessage('Invalid order status')
+    body('order_status').isIn(['new', 'pending', 'accepted', 'preparing', 'ready', 'completed', 'cancelled']).withMessage('Invalid order status')
   ], { locations: ['body'] }),
   validate
 ];
@@ -98,6 +98,9 @@ const settingsValidator = [
   body('name').optional({ checkFalsy: true }).isString().trim().isLength({ min: 2, max: 50 }),
   body('phone').optional({ checkFalsy: true }).isString().trim().isLength({ min: 10, max: 15 }).matches(/^[0-9+\-\s]+$/).withMessage('Phone must be 10-15 digits'),
   body('address').optional({ checkFalsy: true }).isString().trim().isLength({ max: 200 }),
+  body('tagline').optional({ checkFalsy: true }).isString().trim().isLength({ max: 140 }),
+  body('opening_hours').optional({ checkFalsy: true }).isString().trim().isLength({ max: 100 }),
+  body('is_open').optional().isBoolean().withMessage('is_open must be a boolean'),
   body('upi_id').optional({ checkFalsy: true }).isString().trim().matches(/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/).withMessage('Valid UPI ID format required'),
   body('tax_percentage').optional({ checkFalsy: true }).isFloat({ min: 0, max: 100 }).withMessage('Tax percentage must be between 0 and 100'),
   body('slug').optional({ checkFalsy: true }).isString().trim().matches(/^[a-z0-9-]+$/).withMessage('Custom URL can only contain lowercase letters, numbers, and hyphens'),
@@ -109,10 +112,12 @@ const settingsValidator = [
   validate
 ];
 
+const ALLOWED_THEMES = ['classic', 'midnight', 'blackgold', 'forest', 'rose'];
+
 const themeSettingsValidator = [
   checkExact([
-    body('active_theme').optional().isString().trim().isLength({ min: 2, max: 30 }),
-    body('unlock_theme').optional().isString().trim().isLength({ min: 2, max: 30 })
+    body('active_theme').optional().isIn(ALLOWED_THEMES).withMessage('Invalid theme identifier'),
+    body('unlock_theme').optional().isIn(ALLOWED_THEMES).withMessage('Invalid theme identifier')
   ], { locations: ['body'] }),
   validate
 ];

@@ -99,7 +99,7 @@ export const adminAPI = {
 
 // ============ PUBLIC SETTINGS ============
 export const publicAPI = {
-  getSettings: () => api.get('/settings/public'),
+  getSettings: () => publicApi.get('/settings/public'),
 }
 
 // ============ OWNER ============
@@ -125,7 +125,7 @@ export const ownerAPI = {
   // Orders
   getOrders: (params) => api.get('/owner/orders', { params }),
   updateOrderStatus: (id, data) => api.put(`/owner/orders/${id}/status`, data),
-  updatePaymentStatus: (id) => api.put(`/owner/orders/${id}/payment`),
+  updatePaymentStatus: (id, data = { payment_status: 'received' }) => api.put(`/owner/orders/${id}/payment`, data),
   // QR Code
   getQRCode: () => api.get('/owner/qr-code'),
   regenerateQRCode: () => api.post('/owner/qr-code/regenerate'),
@@ -152,16 +152,16 @@ export const ownerAPI = {
 
 // ============ CUSTOMER (PUBLIC) ============
 export const customerAPI = {
-  getCafeMenu: (cafeId) => api.get(`/menu/${cafeId}`),
-  searchMenu: (cafeId, q) => api.get(`/menu/${cafeId}/search`, { params: { q } }),
-  placeOrder: (data) => api.post('/orders', data),
-  trackOrder: (orderNumber) => api.get(`/orders/${orderNumber}/track`),
-  submitFeedback: (data) => api.post('/feedback', data),
-  aiAssist: (data) => api.post('/feedback/ai-assist', data),
+  getCafeMenu: (cafeId) => publicApi.get(`/menu/${cafeId}`),
+  searchMenu: (cafeId, q) => publicApi.get(`/menu/${cafeId}/search`, { params: { q } }),
+  placeOrder: (data) => publicApi.post('/orders', data),
+  trackOrder: (orderNumber) => publicApi.get(`/orders/${orderNumber}/track`),
+  submitFeedback: (data) => publicApi.post('/feedback', data),
+  aiAssist: (data) => publicApi.post('/feedback/ai-assist', data),
   // Razorpay Order Payment
-  createRazorpayOrder: (data) => api.post('/orders/create-razorpay-order', data),
-  verifyRazorpayPayment: (data) => api.post('/orders/verify-razorpay-payment', data),
-  triggerStaffAlert: (orderNumber, data) => api.post(`/orders/${orderNumber}/alert`, data),
+  createRazorpayOrder: (data) => publicApi.post('/orders/create-razorpay-order', data),
+  verifyRazorpayPayment: (data) => publicApi.post('/orders/verify-razorpay-payment', data),
+  triggerStaffAlert: (orderNumber, data) => publicApi.post(`/orders/${orderNumber}/alert`, data),
 }
 
 export default api

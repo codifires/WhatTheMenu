@@ -229,13 +229,20 @@ export default function OrderManagement() {
     return c
   }, [orders])
 
+  const escapeHtml = (v) => String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+
   const handlePrintKOT = (order) => {
     const printWindow = window.open('', '_blank', 'width=400,height=600')
     if (!printWindow) return
+    const tokenDisplay = String(order.token_number || order.daily_order_token || order.order_number?.slice(-3) || '00').replace(/^#/, '')
     printWindow.document.write(`
       <html>
         <head>
-          <title>KOT - Table ${order.table_number}</title>
+          <title>KOT - Table ${escapeHtml(order.table_number || 'Takeaway')}</title>
           <style>
             body { font-family: monospace; padding: 15px; margin: 0; font-size: 13px; color: #000; }
             .header { text-align: center; border-bottom: 1px dashed #000; padding-bottom: 8px; margin-bottom: 10px; }
@@ -248,21 +255,21 @@ export default function OrderManagement() {
         <body>
           <div class="header">
             <h2 style="margin: 0;">KITCHEN ORDER TICKET</h2>
-            <p style="margin: 4px 0;">TOKEN: #${order.daily_order_token || order.order_number?.slice(-3)}</p>
-            <p style="margin: 0; font-weight: bold;">TABLE: ${order.table_number || 'Takeaway'}</p>
+            <p style="margin: 4px 0;">TOKEN: #${escapeHtml(tokenDisplay)}</p>
+            <p style="margin: 0; font-weight: bold;">TABLE: ${escapeHtml(order.table_number || 'Takeaway')}</p>
             <p style="margin: 2px 0; font-size: 11px;">${new Date(order.created_at || Date.now()).toLocaleTimeString()}</p>
           </div>
           <table class="items">
-            ${order.items?.map(it => `
+            ${(order.items || []).map(it => `
               <tr>
-                <td style="font-weight: bold; width: 30px;">${it.quantity}x</td>
-                <td>${it.name}</td>
+                <td style="font-weight: bold; width: 30px;">${Number(it.quantity || 1)}x</td>
+                <td>${escapeHtml(it.name)}</td>
               </tr>
             `).join('')}
           </table>
-          ${order.notes ? `<div class="notes">NOTE: ${order.notes}</div>` : ''}
+          ${order.notes ? `<div class="notes">NOTE: ${escapeHtml(order.notes)}</div>` : ''}
           <div class="footer">
-            Order #${order.order_number} · WhatTheMenu
+            Order #${escapeHtml(order.order_number)} · WhatTheMenu
           </div>
         </body>
       </html>
@@ -603,7 +610,7 @@ export default function OrderManagement() {
                         color: 'var(--text-primary)',
                         fontFamily: "'Outfit', sans-serif"
                       }}>
-                        #{order.daily_order_token || order.order_number?.slice(-3) || '00'}
+                        #{String(order.token_number || order.daily_order_token || order.order_number?.slice(-3) || '00').replace(/^#/, '')}
                       </span>
                     </div>
 
@@ -941,7 +948,7 @@ export default function OrderManagement() {
                     Table {selectedOrder.table_number || 'N/A'}
                   </p>
                   <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                    Token #{selectedOrder.daily_order_token || '00'}
+                    Token #{String(selectedOrder.token_number || selectedOrder.daily_order_token || '00').replace(/^#/, '')}
                   </span>
                 </div>
 

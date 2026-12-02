@@ -39,6 +39,47 @@ const resolveOrderRazorpay = (cafe) => {
   return null;
 };
 
+// Helper to resolve subscription price consistently from Settings
+const resolveSubscriptionPrice = (settings, planName, billingCycle = 'monthly') => {
+  const monthlyPrice = planName === 'pro_plus'
+    ? (settings.pro_plus_price || 499)
+    : planName === 'pro'
+      ? (settings.pro_price || 299)
+      : (settings.starter_price || 199);
+
+  if (billingCycle === 'yearly') {
+    const discount = settings.yearly_discount_percentage || 20;
+    return Math.round(monthlyPrice * 12 * (1 - discount / 100));
+  }
+  return monthlyPrice;
+};
+
+// Helper to resolve Razorpay plan ID from env cleanly
+const resolveRazorpayPlanId = (planName, billingCycle = 'monthly') => {
+  const hasProPlusEnv = Boolean(
+    process.env.RAZORPAY_PLAN_ID_PRO_PLUS_MONTHLY || process.env.RAZORPAY_PLAN_ID_PRO_PLUS_YEARLY
+  );
+  if (hasProPlusEnv) {
+    if (billingCycle === 'yearly') {
+      return planName === 'pro_plus'
+        ? process.env.RAZORPAY_PLAN_ID_PRO_PLUS_YEARLY
+        : process.env.RAZORPAY_PLAN_ID_PRO_YEARLY;
+    }
+    return planName === 'pro_plus'
+      ? process.env.RAZORPAY_PLAN_ID_PRO_PLUS_MONTHLY
+      : process.env.RAZORPAY_PLAN_ID_PRO_MONTHLY;
+  }
+  // Legacy fallback env naming
+  if (billingCycle === 'yearly') {
+    return planName === 'pro_plus'
+      ? process.env.RAZORPAY_PLAN_ID_PRO_YEARLY
+      : process.env.RAZORPAY_PLAN_ID_STARTER_YEARLY;
+  }
+  return planName === 'pro_plus'
+    ? process.env.RAZORPAY_PLAN_ID_PRO_MONTHLY
+    : process.env.RAZORPAY_PLAN_ID_STARTER_MONTHLY;
+};
+
 // ============================================================
 //  FLOW 1: SaaS SUBSCRIPTION BILLING (Café Owner → Platform)
 // ============================================================
@@ -69,16 +110,7 @@ const createSubscription = async (req, res, next) => {
     const razorpay = getPlatformRazorpay();
 
     // Determine plan ID from env
-    let planId;
-    if (billing_cycle === 'yearly') {
-      planId = plan_name === 'pro_plus'
-        ? process.env.RAZORPAY_PLAN_ID_PRO_YEARLY
-        : process.env.RAZORPAY_PLAN_ID_STARTER_YEARLY;
-    } else {
-      planId = plan_name === 'pro_plus'
-        ? process.env.RAZORPAY_PLAN_ID_PRO_MONTHLY
-        : process.env.RAZORPAY_PLAN_ID_STARTER_MONTHLY;
-    }
+    const planId = resolveRazorpayPlanId(plan_name, billing_cycle);
 
     if (!planId) {
       return res.status(500).json({
@@ -106,7 +138,7 @@ const createSubscription = async (req, res, next) => {
       }
     }
 
-    // Create Razorpay subscription
+    // Create Razorpay subscription (do NOT set cafe.razorpay_subscription_id until payment is verified)
     const subscription = await razorpay.subscriptions.create({
       plan_id: planId,
       customer_id: customerId,
@@ -119,10 +151,6 @@ const createSubscription = async (req, res, next) => {
         cafe_name: cafe.name
       }
     });
-
-    // Store subscription ID on café
-    cafe.razorpay_subscription_id = subscription.id;
-    await cafe.save({ validateBeforeSave: false });
 
     res.status(201).json({
       success: true,
@@ -174,29 +202,41 @@ const verifySubscriptionPayment = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Could not fetch subscription details from Razorpay' });
     }
 
-    // Validate that subscription belongs to the authenticated café
-    if (rzpSub.notes?.cafe_id && rzpSub.notes.cafe_id !== cafeId.toString()) {
+    // Validate that subscription belongs to the authenticated café (require notes.cafe_id match)
+    if (!rzpSub.notes?.cafe_id || String(rzpSub.notes.cafe_id) !== cafeId.toString()) {
       return res.status(403).json({ success: false, message: 'Subscription does not belong to this café' });
     }
 
-    // Verify payment from Razorpay API
+    if (!['active', 'authenticated'].includes(rzpSub.status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Subscription is not active (status: ${rzpSub.status})`
+      });
+    }
+
+    // Fail-closed payment verification from Razorpay API
     let verifiedPaymentMethod = 'razorpay';
     try {
       const rzpPayment = await razorpay.payments.fetch(razorpay_payment_id);
-      if (rzpPayment) {
-        if (rzpPayment.status !== 'captured' && rzpPayment.status !== 'authorized') {
-          return res.status(400).json({
-            success: false,
-            message: `Payment is not confirmed (status: ${rzpPayment.status})`
-          });
-        }
-        if (rzpPayment.currency !== 'INR') {
-          return res.status(400).json({ success: false, message: 'Invalid payment currency' });
-        }
-        verifiedPaymentMethod = rzpPayment.method || 'razorpay';
+      if (!rzpPayment) {
+        return res.status(400).json({ success: false, message: 'Payment record not found on Razorpay' });
       }
+      if (rzpPayment.status !== 'captured') {
+        return res.status(400).json({
+          success: false,
+          message: `Payment is not captured (status: ${rzpPayment.status})`
+        });
+      }
+      if (rzpPayment.currency !== 'INR') {
+        return res.status(400).json({ success: false, message: 'Invalid payment currency' });
+      }
+      verifiedPaymentMethod = rzpPayment.method || 'razorpay';
     } catch (pmtErr) {
-      console.warn('Could not fetch payment record from Razorpay:', pmtErr.message);
+      logger.warn('Razorpay subscription payment fetch failed', { payment_id: razorpay_payment_id, error: pmtErr.message });
+      return res.status(502).json({
+        success: false,
+        message: 'Could not verify payment status with Razorpay. Please retry or contact support.'
+      });
     }
 
     const cafe = await Cafe.findById(cafeId);
@@ -204,18 +244,23 @@ const verifySubscriptionPayment = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Café not found' });
     }
 
-    const planName = rzpSub.notes?.plan_name || 'pro_plus';
-    const billingCycle = rzpSub.notes?.billing_cycle || 'monthly';
-    const settings = await Settings.getSettings();
-    
-    let price;
-    if (billingCycle === 'yearly') {
-      const monthlyPrice = planName === 'pro_plus' ? (settings.pro_price || 499) : (planName === 'pro' ? (settings.starter_price || 299) : (settings.basic_price || 199));
-      const discount = settings.yearly_discount_percentage || 20;
-      price = Math.round(monthlyPrice * 12 * (1 - discount / 100));
-    } else {
-      price = planName === 'pro_plus' ? (settings.pro_price || 499) : (planName === 'pro' ? (settings.starter_price || 299) : (settings.basic_price || 199));
+    // Idempotency / Replay protection: check if this payment was already redeemed
+    const existingPayment = await SubscriptionHistory.findOne({ razorpay_payment_id }).lean();
+    if (existingPayment) {
+      return res.json({
+        success: true,
+        message: 'Subscription payment already verified',
+        data: {
+          plan_name: cafe.subscription?.plan_name || existingPayment.plan_name,
+          end_date: cafe.subscription?.end_date || existingPayment.end_date
+        }
+      });
     }
+
+    const planName = ['pro', 'pro_plus'].includes(rzpSub.notes?.plan_name) ? rzpSub.notes.plan_name : 'pro_plus';
+    const billingCycle = rzpSub.notes?.billing_cycle === 'yearly' ? 'yearly' : 'monthly';
+    const settings = await Settings.getSettings();
+    const price = resolveSubscriptionPrice(settings, planName, billingCycle);
 
     // Calculate end date with fair rollover for early renewals
     const now = new Date();
@@ -226,6 +271,30 @@ const verifySubscriptionPayment = async (req, res, next) => {
     const daysToAdd = billingCycle === 'yearly' ? 365 : 30;
     baseDate.setDate(baseDate.getDate() + daysToAdd);
     const endDate = baseDate;
+
+    // Claim payment ID atomically in SubscriptionHistory BEFORE extending end_date
+    try {
+      await SubscriptionHistory.create({
+        cafe_id: cafe._id,
+        plan_name: planName,
+        price,
+        start_date: now,
+        end_date: endDate,
+        status: 'active',
+        razorpay_payment_id,
+        payment_provider: 'razorpay',
+        payment_method: verifiedPaymentMethod
+      });
+    } catch (histErr) {
+      if (histErr.code === 11000) {
+        return res.json({
+          success: true,
+          message: 'Subscription payment already verified',
+          data: { plan_name: cafe.subscription?.plan_name || planName, end_date: cafe.subscription?.end_date || endDate }
+        });
+      }
+      throw histErr;
+    }
 
     // Activate café subscription
     cafe.subscription_status = 'active';
@@ -254,25 +323,6 @@ const verifySubscriptionPayment = async (req, res, next) => {
         razorpay_plan_id: rzpSub.plan_id || '',
         billing_cycle: billingCycle,
         next_billing_date: endDate
-      },
-      { upsert: true, new: true }
-    );
-
-    // Record in permanent history idempotently
-    await SubscriptionHistory.findOneAndUpdate(
-      { razorpay_payment_id },
-      {
-        $setOnInsert: {
-          cafe_id: cafe._id,
-          plan_name: planName,
-          price,
-          start_date: now,
-          end_date: endDate,
-          status: 'active',
-          razorpay_payment_id,
-          payment_provider: 'razorpay',
-          payment_method: verifiedPaymentMethod
-        }
       },
       { upsert: true, new: true }
     );
@@ -320,9 +370,13 @@ const cancelSubscription = async (req, res, next) => {
     const razorpay = getPlatformRazorpay();
     await razorpay.subscriptions.cancel(cafe.razorpay_subscription_id, { cancel_at_cycle_end: 1 });
 
+    // Clear razorpay_subscription_id so subscriptionCron expires the café cleanly at end_date
+    cafe.razorpay_subscription_id = '';
+    await cafe.save({ validateBeforeSave: false });
+
     await Subscription.findOneAndUpdate(
       { cafe_id: cafe._id },
-      { status: 'cancelled' }
+      { status: 'cancelled', razorpay_subscription_id: '' }
     );
 
     res.json({
@@ -407,8 +461,12 @@ const handleSubscriptionWebhook = async (req, res) => {
 
     const event = req.body;
     const eventType = event.event;
-    const eventId = req.headers['x-razorpay-event-id'] || event.id || (
-      (event.account_id || '') + '_' + (event.payload?.subscription?.entity?.id || '') + '_' + eventType + '_' + (event.created_at || '')
+    const subscriptionEntity = event.payload?.subscription?.entity;
+    const paymentEntity = event.payload?.payment?.entity;
+
+    // Derive deduplication ID strictly from HMAC-signed body fields (never unsigned headers)
+    const eventId = event.id || (
+      (event.account_id || '') + '_' + (subscriptionEntity?.id || '') + '_' + (paymentEntity?.id || '') + '_' + eventType + '_' + (event.created_at || '')
     );
 
     // Idempotency: check for duplicate event
@@ -416,9 +474,6 @@ const handleSubscriptionWebhook = async (req, res) => {
     if (existingLog) {
       return res.status(200).json({ success: true, message: 'Duplicate event, already processed' });
     }
-
-    const subscriptionEntity = event.payload?.subscription?.entity;
-    const paymentEntity = event.payload?.payment?.entity;
 
     if (!subscriptionEntity) {
       await WebhookLog.create({
@@ -433,27 +488,24 @@ const handleSubscriptionWebhook = async (req, res) => {
     }
 
     const cafeId = subscriptionEntity.notes?.cafe_id;
-    const planName = subscriptionEntity.notes?.plan_name || 'pro_plus';
+    const planName = ['pro', 'pro_plus'].includes(subscriptionEntity.notes?.plan_name)
+      ? subscriptionEntity.notes.plan_name
+      : 'pro_plus';
     const io = req.app?.get?.('io');
 
     switch (eventType) {
       case 'subscription.activated':
       case 'subscription.charged': {
-        if (!cafeId) break;
+        if (!cafeId || !paymentEntity?.id) break;
+        if (paymentEntity.status && paymentEntity.status !== 'captured') break;
 
         const cafe = await Cafe.findById(cafeId);
         if (!cafe) break;
 
         const settings = await Settings.getSettings();
-        const billingCycle = subscriptionEntity.notes?.billing_cycle || 'monthly';
-        let price;
-        if (billingCycle === 'yearly') {
-          const monthlyPrice = planName === 'pro_plus' ? (settings.pro_price || 499) : (planName === 'pro' ? (settings.starter_price || 299) : (settings.basic_price || 199));
-          const discount = settings.yearly_discount_percentage || 20;
-          price = Math.round(monthlyPrice * 12 * (1 - discount / 100));
-        } else {
-          price = planName === 'pro_plus' ? (settings.pro_price || 499) : (planName === 'pro' ? (settings.starter_price || 299) : (settings.basic_price || 199));
-        }
+        const billingCycle = subscriptionEntity.notes?.billing_cycle === 'yearly' ? 'yearly' : 'monthly';
+        const price = resolveSubscriptionPrice(settings, planName, billingCycle);
+        const verifiedMethod = paymentEntity.method || 'razorpay';
 
         const now = new Date();
         const currentEnd = cafe.subscription?.end_date ? new Date(cafe.subscription.end_date) : null;
@@ -464,6 +516,34 @@ const handleSubscriptionWebhook = async (req, res) => {
         baseDate.setDate(baseDate.getDate() + daysToAdd);
         const endDate = baseDate;
 
+        // Atomically claim razorpay_payment_id in SubscriptionHistory to prevent replay or activated+charged double extension
+        let isNewPayment = false;
+        try {
+          await SubscriptionHistory.create({
+            cafe_id: cafe._id,
+            plan_name: planName,
+            price,
+            start_date: now,
+            end_date: endDate,
+            status: 'active',
+            razorpay_payment_id: paymentEntity.id,
+            payment_provider: 'razorpay',
+            payment_method: verifiedMethod
+          });
+          isNewPayment = true;
+        } catch (histErr) {
+          if (histErr.code !== 11000) throw histErr;
+        }
+
+        if (!isNewPayment) {
+          // Payment already processed (e.g., via verifySubscriptionPayment or paired webhook); sync subscription ID without extending end_date
+          if (!cafe.razorpay_subscription_id && subscriptionEntity.id) {
+            cafe.razorpay_subscription_id = subscriptionEntity.id;
+            await cafe.save({ validateBeforeSave: false });
+          }
+          break;
+        }
+
         cafe.subscription_status = 'active';
         cafe.is_active = true;
         cafe.subscription = {
@@ -472,6 +552,7 @@ const handleSubscriptionWebhook = async (req, res) => {
           end_date: endDate,
           status: 'active'
         };
+        cafe.razorpay_subscription_id = subscriptionEntity.id || cafe.razorpay_subscription_id;
         cafe.upcoming_subscription = undefined;
         await cafe.save({ validateBeforeSave: false });
 
@@ -484,34 +565,13 @@ const handleSubscriptionWebhook = async (req, res) => {
             end_date: endDate,
             status: 'active',
             razorpay_subscription_id: subscriptionEntity.id,
-            razorpay_payment_id: paymentEntity?.id || '',
+            razorpay_payment_id: paymentEntity.id,
             razorpay_plan_id: subscriptionEntity.plan_id || '',
             billing_cycle: billingCycle,
             next_billing_date: endDate
           },
           { upsert: true, new: true }
         );
-
-        const verifiedMethod = paymentEntity?.method || 'razorpay';
-        if (paymentEntity?.id) {
-          await SubscriptionHistory.findOneAndUpdate(
-            { razorpay_payment_id: paymentEntity.id },
-            {
-              $setOnInsert: {
-                cafe_id: cafe._id,
-                plan_name: planName,
-                price,
-                start_date: now,
-                end_date: endDate,
-                status: 'active',
-                razorpay_payment_id: paymentEntity.id,
-                payment_provider: 'razorpay',
-                payment_method: verifiedMethod
-              }
-            },
-            { upsert: true, new: true }
-          );
-        }
 
         if (io) {
           io.to(`cafe-${cafe._id}`).emit('subscription-activated', {
@@ -533,11 +593,26 @@ const handleSubscriptionWebhook = async (req, res) => {
         if (eventType === 'subscription.halted') {
           cafe.subscription_status = 'suspended';
           if (cafe.subscription) cafe.subscription.status = 'suspended';
+          cafe.razorpay_subscription_id = '';
           await cafe.save({ validateBeforeSave: false });
 
           await Subscription.findOneAndUpdate(
             { cafe_id: cafe._id },
-            { status: 'suspended' }
+            { status: 'suspended', razorpay_subscription_id: '' }
+          );
+        } else {
+          // subscription.cancelled: clear recurring ID; expire immediately if period already ended
+          const hasEnded = !cafe.subscription?.end_date || new Date(cafe.subscription.end_date) <= new Date();
+          cafe.razorpay_subscription_id = '';
+          if (hasEnded) {
+            cafe.subscription_status = 'expired';
+            if (cafe.subscription) cafe.subscription.status = 'expired';
+          }
+          await cafe.save({ validateBeforeSave: false });
+
+          await Subscription.findOneAndUpdate(
+            { cafe_id: cafe._id },
+            { status: hasEnded ? 'expired' : 'cancelled', razorpay_subscription_id: '' }
           );
         }
 
@@ -599,17 +674,32 @@ const createOrderPayment = async (req, res, next) => {
     // Validate café existence, active status, and active subscription
     const query = mongoose.Types.ObjectId.isValid(cafe_id) ? { _id: cafe_id } : { slug: cafe_id };
     const cafe = await Cafe.findOne(query)
-      .select('+razorpay_key_secret subscription_status is_active razorpay_key_id name tax_percentage')
+      .select('+razorpay_key_secret subscription_status is_active is_open subscription razorpay_key_id name tax_percentage email')
       .lean();
 
     if (!cafe) {
       return res.status(404).json({ success: false, message: 'Café not found' });
     }
-    
-    if (cafe.subscription_status !== 'active' || cafe.is_active === false) {
-      return res.status(403).json({ 
-        success: false, 
-        message: 'Café subscription has expired or account is deactivated. Online ordering is unavailable.' 
+
+    if (cafe.email === 'cafe@demo.com') {
+      return res.status(403).json({
+        success: false,
+        message: 'Demo Café does not accept real payments or orders.'
+      });
+    }
+
+    const isSubExpired = cafe.subscription?.end_date && new Date(cafe.subscription.end_date) <= new Date();
+    if (cafe.subscription_status !== 'active' || cafe.is_active === false || isSubExpired) {
+      return res.status(403).json({
+        success: false,
+        message: 'Café subscription has expired or account is deactivated. Online ordering is unavailable.'
+      });
+    }
+
+    if (cafe.is_open === false) {
+      return res.status(403).json({
+        success: false,
+        message: 'This restaurant is currently closed and not accepting orders.'
       });
     }
 
@@ -797,40 +887,44 @@ const verifyOrderPayment = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Payment signature verification failed' });
     }
 
-    // 5. Verify payment status from trusted Razorpay data
+    // 5. Fail-closed verification from trusted Razorpay data
     let verifiedPaymentMethod = 'online';
     try {
       const payment = await gateway.instance.payments.fetch(razorpay_payment_id);
-      if (payment) {
-        // Amount and currency check
-        const expectedPaise = Math.round(order.total_amount * 100);
-        if (payment.amount !== expectedPaise) {
-          order.payment_status = 'failed';
-          await order.save();
-          return res.status(400).json({ success: false, message: 'Payment amount mismatch' });
-        }
-        if (payment.currency !== 'INR') {
-          order.payment_status = 'failed';
-          await order.save();
-          return res.status(400).json({ success: false, message: 'Invalid payment currency' });
-        }
-        if (payment.order_id !== razorpay_order_id) {
-          order.payment_status = 'failed';
-          await order.save();
-          return res.status(400).json({ success: false, message: 'Payment is not associated with this order' });
-        }
-        if (payment.status !== 'captured' && payment.status !== 'authorized') {
-          order.payment_status = 'failed';
-          await order.save();
-          return res.status(400).json({
-            success: false,
-            message: `Payment was not captured (status: ${payment.status})`
-          });
-        }
-        verifiedPaymentMethod = payment.method || 'online';
+      if (!payment) {
+        return res.status(400).json({ success: false, message: 'Payment record not found on Razorpay' });
       }
+      const expectedPaise = Math.round(order.total_amount * 100);
+      if (payment.amount !== expectedPaise) {
+        order.payment_status = 'failed';
+        await order.save();
+        return res.status(400).json({ success: false, message: 'Payment amount mismatch' });
+      }
+      if (payment.currency !== 'INR') {
+        order.payment_status = 'failed';
+        await order.save();
+        return res.status(400).json({ success: false, message: 'Invalid payment currency' });
+      }
+      if (payment.order_id !== razorpay_order_id) {
+        order.payment_status = 'failed';
+        await order.save();
+        return res.status(400).json({ success: false, message: 'Payment is not associated with this order' });
+      }
+      if (payment.status !== 'captured') {
+        order.payment_status = 'failed';
+        await order.save();
+        return res.status(400).json({
+          success: false,
+          message: `Payment was not captured (status: ${payment.status})`
+        });
+      }
+      verifiedPaymentMethod = payment.method || 'online';
     } catch (fetchErr) {
-      console.warn('Could not fetch payment from Razorpay API:', fetchErr.message);
+      logger.warn('Razorpay payment fetch failed during order verification', { order_id: order._id, error: fetchErr.message });
+      return res.status(502).json({
+        success: false,
+        message: 'Unable to confirm payment status with Razorpay right now. If charged, your order will auto-confirm shortly.'
+      });
     }
 
     // 6. Generate atomic, concurrency-safe token number
@@ -839,36 +933,64 @@ const verifyOrderPayment = async (req, res, next) => {
       tokenNumber = await DailyTokenCounter.getNextToken(order.cafe_id);
     }
 
-    // 7. Update internal order state
-    order.payment_status = 'received';
-    order.order_status = 'new';
-    order.payment_provider = 'razorpay';
-    order.payment_method = verifiedPaymentMethod;
-    order.razorpay_payment_id = razorpay_payment_id;
-    order.razorpay_signature = razorpay_signature;
-    order.token_number = tokenNumber;
-    order.payment_transaction_id = razorpay_payment_id;
-    await order.save();
+    // 7. Atomically transition order only if not already paid or cancelled
+    const updatedOrder = await Order.findOneAndUpdate(
+      {
+        _id: order._id,
+        payment_status: { $ne: 'received' },
+        order_status: { $ne: 'cancelled' }
+      },
+      {
+        $set: {
+          payment_status: 'received',
+          order_status: 'new',
+          payment_provider: 'razorpay',
+          payment_method: verifiedPaymentMethod,
+          razorpay_payment_id,
+          razorpay_signature,
+          token_number: tokenNumber,
+          payment_transaction_id: razorpay_payment_id
+        }
+      },
+      { new: true }
+    );
+
+    if (!updatedOrder) {
+      const latestOrder = await Order.findById(order._id);
+      if (latestOrder?.order_status === 'cancelled') {
+        return res.status(400).json({ success: false, message: 'Cannot verify payment for a cancelled order' });
+      }
+      return res.json({
+        success: true,
+        message: 'Payment already verified',
+        data: {
+          order_number: latestOrder?.order_number || order.order_number,
+          token_number: latestOrder?.token_number || order.token_number,
+          payment_status: latestOrder?.payment_status || 'received',
+          total_amount: latestOrder?.total_amount || order.total_amount
+        }
+      });
+    }
 
     // 8. Save to permanent revenue ledger idempotently
     try {
       await OrderRevenue.findOneAndUpdate(
-        { order_number: order.order_number },
+        { order_number: updatedOrder.order_number },
         {
           $setOnInsert: {
-            cafe_id: order.cafe_id,
-            order_number: order.order_number,
-            token_number: order.token_number,
-            customer_name: order.customer_name,
-            table_number: order.table_number,
-            items: order.items.map(i => ({ name: i.name, quantity: i.quantity, price: i.price })),
-            items_count: order.items.length,
-            total_amount: order.total_amount,
+            cafe_id: updatedOrder.cafe_id,
+            order_number: updatedOrder.order_number,
+            token_number: updatedOrder.token_number,
+            customer_name: updatedOrder.customer_name,
+            table_number: updatedOrder.table_number,
+            items: updatedOrder.items.map(i => ({ name: i.name, quantity: i.quantity, price: i.price })),
+            items_count: updatedOrder.items.length,
+            total_amount: updatedOrder.total_amount,
             payment_provider: 'razorpay',
             payment_method: verifiedPaymentMethod,
             payment_method_details: razorpay_payment_id,
             payment_status: 'received',
-            order_created_at: order.created_at,
+            order_created_at: updatedOrder.created_at,
             payment_date: new Date()
           }
         },
@@ -881,27 +1003,27 @@ const verifyOrderPayment = async (req, res, next) => {
     // 9. Real-time notifications
     const io = req.app.get('io');
     if (io) {
-      io.to(`cafe-${order.cafe_id}`).emit('new-order', {
+      io.to(`cafe-${updatedOrder.cafe_id}`).emit('new-order', {
         order: {
-          _id: order._id,
-          order_number: order.order_number,
-          customer_name: order.customer_name,
-          table_number: order.table_number,
-          total_amount: order.total_amount,
-          items: order.items,
-          order_status: order.order_status,
-          payment_status: order.payment_status,
-          token_number: order.token_number,
-          created_at: order.created_at
+          _id: updatedOrder._id,
+          order_number: updatedOrder.order_number,
+          customer_name: updatedOrder.customer_name,
+          table_number: updatedOrder.table_number,
+          total_amount: updatedOrder.total_amount,
+          items: updatedOrder.items,
+          order_status: updatedOrder.order_status,
+          payment_status: updatedOrder.payment_status,
+          token_number: updatedOrder.token_number,
+          created_at: updatedOrder.created_at
         },
-        message: `⚡ Razorpay Paid: Token ${order.token_number} Received!`
+        message: `⚡ Razorpay Paid: Token ${updatedOrder.token_number} Received!`
       });
 
-      io.to(`order-${order.order_number}`).emit('order-updated', {
-        order_number: order.order_number,
-        order_status: order.order_status,
-        payment_status: order.payment_status,
-        token_number: order.token_number
+      io.to(`order-${updatedOrder.order_number}`).emit('order-updated', {
+        order_number: updatedOrder.order_number,
+        order_status: updatedOrder.order_status,
+        payment_status: updatedOrder.payment_status,
+        token_number: updatedOrder.token_number
       });
     }
 
@@ -909,10 +1031,10 @@ const verifyOrderPayment = async (req, res, next) => {
       success: true,
       message: 'Payment verified and order confirmed',
       data: {
-        order_number: order.order_number,
-        token_number: order.token_number,
-        payment_status: order.payment_status,
-        total_amount: order.total_amount
+        order_number: updatedOrder.order_number,
+        token_number: updatedOrder.token_number,
+        payment_status: updatedOrder.payment_status,
+        total_amount: updatedOrder.total_amount
       }
     });
   } catch (error) {
@@ -940,25 +1062,35 @@ const handleOrderWebhook = async (req, res) => {
     const paymentEntity = event.payload?.payment?.entity;
     const refundEntity = event.payload?.refund?.entity;
     const rzpOrderId = paymentEntity?.order_id || refundEntity?.order_id;
+    const rzpPaymentId = paymentEntity?.id || refundEntity?.payment_id;
 
-    // Resolve café webhook secret if order is known
-    let cafeWebhookSecret = null;
+    // Resolve café order & webhook secret ONLY if café uses its own Razorpay credentials
+    let targetOrder = null;
     if (rzpOrderId) {
-      const order = await Order.findOne({ razorpay_order_id: rzpOrderId });
-      if (order?.cafe_id) {
-        const cafe = await Cafe.findById(order.cafe_id).select('+razorpay_webhook_secret');
-        if (cafe?.razorpay_webhook_secret) {
-          cafeWebhookSecret = cafe.razorpay_webhook_secret;
-        }
+      targetOrder = await Order.findOne({ razorpay_order_id: rzpOrderId });
+    } else if (rzpPaymentId) {
+      targetOrder = await Order.findOne({ razorpay_payment_id: rzpPaymentId });
+    }
+
+    let cafeWebhookSecret = null;
+    let cafeUsesOwnKeys = false;
+    if (targetOrder?.cafe_id) {
+      const cafe = await Cafe.findById(targetOrder.cafe_id).select('+razorpay_key_secret +razorpay_webhook_secret razorpay_key_id');
+      cafeUsesOwnKeys = Boolean(cafe?.razorpay_key_id && cafe?.razorpay_key_secret);
+      if (cafeUsesOwnKeys && cafe?.razorpay_webhook_secret) {
+        cafeWebhookSecret = cafe.razorpay_webhook_secret;
       }
     }
 
-    // Verify webhook signature (café secret first, platform secret fallback)
+    // Verify webhook signature (café secret ONLY for café-key orders, otherwise platform secret)
     let isSignatureValid = false;
-    if (cafeWebhookSecret) {
+    if (cafeUsesOwnKeys && cafeWebhookSecret) {
       isSignatureValid = verifyWebhookSignature(rawBody, signature, cafeWebhookSecret);
     }
-    if (!isSignatureValid && process.env.RAZORPAY_WEBHOOK_SECRET) {
+    if (!isSignatureValid && !cafeUsesOwnKeys && process.env.RAZORPAY_WEBHOOK_SECRET) {
+      isSignatureValid = verifyWebhookSignature(rawBody, signature, process.env.RAZORPAY_WEBHOOK_SECRET);
+    }
+    if (!isSignatureValid && cafeUsesOwnKeys && !cafeWebhookSecret && process.env.RAZORPAY_WEBHOOK_SECRET) {
       isSignatureValid = verifyWebhookSignature(rawBody, signature, process.env.RAZORPAY_WEBHOOK_SECRET);
     }
 
@@ -978,7 +1110,8 @@ const handleOrderWebhook = async (req, res) => {
       return res.status(200).json({ success: true, message: 'No payment or refund entity in payload' });
     }
 
-    const eventId = req.headers['x-razorpay-event-id'] || event.id || (
+    // Derive deduplication ID strictly from signed body fields (never unsigned headers)
+    const eventId = event.id || (
       (paymentEntity?.id || refundEntity?.id || '') + '_' + eventType + '_' + (event.created_at || '')
     );
 
@@ -988,89 +1121,123 @@ const handleOrderWebhook = async (req, res) => {
       return res.status(200).json({ success: true, message: 'Duplicate event' });
     }
 
-    const order = rzpOrderId ? await Order.findOne({ razorpay_order_id: rzpOrderId }) : null;
+    const order = targetOrder;
 
     // Supported event types: payment.captured, order.paid, payment.failed, refund.processed
     if (eventType === 'payment.captured' || eventType === 'order.paid') {
       if (order && order.payment_status !== 'received' && order.payment_status !== 'completed') {
+        // Verify amount & currency match server order total
+        const expectedPaise = Math.round(order.total_amount * 100);
+        if (paymentEntity && (paymentEntity.amount !== expectedPaise || (paymentEntity.currency && paymentEntity.currency !== 'INR'))) {
+          logger.security('SECURITY_WEBHOOK_AMOUNT_MISMATCH', {
+            order_number: order.order_number,
+            expectedPaise,
+            receivedAmount: paymentEntity.amount,
+            currency: paymentEntity.currency
+          });
+          return res.status(400).json({ success: false, message: 'Webhook payment amount/currency mismatch' });
+        }
+
         // State Machine Check: Cancelled orders cannot be revived or marked as paid
         if (order.order_status === 'cancelled') {
           console.warn(`[WEBHOOK] Ignored payment event for cancelled order ${order.order_number}`);
-          await WebhookLog.create({
-            razorpay_event_id: eventId,
-            event_type: eventType,
-            status: 'processed',
-            raw_payload: event
-          });
+          await WebhookLog.findOneAndUpdate(
+            { razorpay_event_id: eventId },
+            {
+              $setOnInsert: {
+                razorpay_event_id: eventId,
+                event_type: eventType,
+                status: 'processed',
+                source: 'order',
+                payload: { order_number: order.order_number, cancelled: true }
+              }
+            },
+            { upsert: true }
+          );
           return res.status(200).json({ success: true, message: 'Order is cancelled; acknowledged without state transition' });
         }
 
-        // Concurrency-safe atomic token assignment
-        if (!order.token_number) {
-          order.token_number = await DailyTokenCounter.getNextToken(order.cafe_id);
+        // Concurrency-safe atomic token assignment & transition
+        let tokenNumber = order.token_number;
+        if (!tokenNumber) {
+          tokenNumber = await DailyTokenCounter.getNextToken(order.cafe_id);
         }
 
         const verifiedMethod = paymentEntity?.method || 'online';
-        order.payment_status = 'received';
-        order.order_status = 'new';
-        order.payment_provider = 'razorpay';
-        order.payment_method = verifiedMethod;
-        order.razorpay_payment_id = paymentEntity?.id || order.razorpay_payment_id;
-        order.payment_transaction_id = paymentEntity?.id || order.razorpay_payment_id;
-        await order.save();
+        const updatedOrder = await Order.findOneAndUpdate(
+          {
+            _id: order._id,
+            payment_status: { $ne: 'received' },
+            order_status: { $ne: 'cancelled' }
+          },
+          {
+            $set: {
+              payment_status: 'received',
+              order_status: 'new',
+              payment_provider: 'razorpay',
+              payment_method: verifiedMethod,
+              token_number: tokenNumber,
+              razorpay_payment_id: paymentEntity?.id || order.razorpay_payment_id,
+              payment_transaction_id: paymentEntity?.id || order.razorpay_payment_id
+            }
+          },
+          { new: true }
+        );
 
-        // Revenue ledger idempotency
-        try {
-          await OrderRevenue.findOneAndUpdate(
-            { order_number: order.order_number },
-            {
-              $setOnInsert: {
-                cafe_id: order.cafe_id,
-                order_number: order.order_number,
-                token_number: order.token_number,
-                customer_name: order.customer_name,
-                table_number: order.table_number,
-                items: order.items.map(i => ({ name: i.name, quantity: i.quantity, price: i.price })),
-                items_count: order.items.length,
-                total_amount: order.total_amount,
-                payment_provider: 'razorpay',
-                payment_method: verifiedMethod,
-                payment_method_details: paymentEntity?.id || order.razorpay_payment_id,
-                payment_status: 'received',
-                order_created_at: order.created_at,
-                payment_date: new Date()
-              }
-            },
-            { upsert: true, new: true }
-          );
-        } catch (revErr) {
-          console.warn('Revenue audit (webhook):', revErr.message);
-        }
+        if (updatedOrder) {
+          // Revenue ledger idempotency
+          try {
+            await OrderRevenue.findOneAndUpdate(
+              { order_number: updatedOrder.order_number },
+              {
+                $setOnInsert: {
+                  cafe_id: updatedOrder.cafe_id,
+                  order_number: updatedOrder.order_number,
+                  token_number: updatedOrder.token_number,
+                  customer_name: updatedOrder.customer_name,
+                  table_number: updatedOrder.table_number,
+                  items: updatedOrder.items.map(i => ({ name: i.name, quantity: i.quantity, price: i.price })),
+                  items_count: updatedOrder.items.length,
+                  total_amount: updatedOrder.total_amount,
+                  payment_provider: 'razorpay',
+                  payment_method: verifiedMethod,
+                  payment_method_details: paymentEntity?.id || updatedOrder.razorpay_payment_id,
+                  payment_status: 'received',
+                  order_created_at: updatedOrder.created_at,
+                  payment_date: new Date()
+                }
+              },
+              { upsert: true, new: true }
+            );
+          } catch (revErr) {
+            console.warn('Revenue audit (webhook):', revErr.message);
+          }
 
-        const io = req.app?.get?.('io');
-        if (io) {
-          io.to(`cafe-${order.cafe_id}`).emit('new-order', {
-            order: {
-              _id: order._id,
-              order_number: order.order_number,
-              customer_name: order.customer_name,
-              table_number: order.table_number,
-              total_amount: order.total_amount,
-              items: order.items,
-              order_status: order.order_status,
-              payment_status: order.payment_status,
-              token_number: order.token_number,
-              created_at: order.created_at
-            },
-            message: `⚡ Razorpay Paid (Webhook): Token ${order.token_number}`
-          });
+          const io = req.app?.get?.('io');
+          if (io) {
+            io.to(`cafe-${updatedOrder.cafe_id}`).emit('new-order', {
+              order: {
+                _id: updatedOrder._id,
+                order_number: updatedOrder.order_number,
+                customer_name: updatedOrder.customer_name,
+                table_number: updatedOrder.table_number,
+                total_amount: updatedOrder.total_amount,
+                items: updatedOrder.items,
+                order_status: updatedOrder.order_status,
+                payment_status: updatedOrder.payment_status,
+                token_number: updatedOrder.token_number,
+                created_at: updatedOrder.created_at
+              },
+              message: `⚡ Razorpay Paid (Webhook): Token ${updatedOrder.token_number}`
+            });
 
-          io.to(`order-${order.order_number}`).emit('order-updated', {
-            order_number: order.order_number,
-            order_status: order.order_status,
-            payment_status: order.payment_status,
-            token_number: order.token_number
-          });
+            io.to(`order-${updatedOrder.order_number}`).emit('order-updated', {
+              order_number: updatedOrder.order_number,
+              order_status: updatedOrder.order_status,
+              payment_status: updatedOrder.payment_status,
+              token_number: updatedOrder.token_number
+            });
+          }
         }
       }
     } else if (eventType === 'payment.failed') {
@@ -1135,6 +1302,10 @@ const initiateRefund = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'This order has already been cancelled / refunded' });
     }
 
+    if (!['received', 'completed'].includes(order.payment_status)) {
+      return res.status(400).json({ success: false, message: 'Only paid orders can be refunded' });
+    }
+
     const cafe = await Cafe.findById(req.user._id).select('+razorpay_key_secret razorpay_key_id');
     const gateway = resolveOrderRazorpay(cafe);
 
@@ -1142,18 +1313,57 @@ const initiateRefund = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Razorpay payment gateway keys are not configured' });
     }
 
-    const refund = await gateway.instance.payments.refund(order.razorpay_payment_id, {
-      amount: Math.round(order.total_amount * 100), // Full refund in paise
-      notes: {
-        order_number: order.order_number,
-        reason: req.body.reason || 'Refund initiated by café owner'
-      }
-    });
+    const prevStatus = order.order_status;
+    const prevPayStatus = order.payment_status;
 
-    order.payment_status = 'failed';
-    order.order_status = 'cancelled';
-    order.payment_method_details = `Refunded: ${refund.id || 'Processed'}`;
-    await order.save();
+    // Atomically lock order before issuing external refund to prevent concurrent double-refunds
+    const lockedOrder = await Order.findOneAndUpdate(
+      {
+        _id: order._id,
+        cafe_id: req.user._id,
+        order_status: { $ne: 'cancelled' },
+        payment_status: { $in: ['received', 'completed'] }
+      },
+      {
+        $set: {
+          payment_status: 'failed',
+          order_status: 'cancelled',
+          payment_method_details: 'Refunding via Razorpay...'
+        }
+      },
+      { new: true }
+    );
+
+    if (!lockedOrder) {
+      return res.status(400).json({ success: false, message: 'This order is already cancelled or being refunded' });
+    }
+
+    let refund;
+    try {
+      refund = await gateway.instance.payments.refund(lockedOrder.razorpay_payment_id, {
+        amount: Math.round(lockedOrder.total_amount * 100), // Full refund in paise
+        notes: {
+          order_number: lockedOrder.order_number,
+          reason: req.body.reason || 'Refund initiated by café owner'
+        }
+      });
+    } catch (gwErr) {
+      // Restore order state if Razorpay refund gateway call fails
+      await Order.updateOne(
+        { _id: lockedOrder._id },
+        {
+          $set: {
+            order_status: prevStatus,
+            payment_status: prevPayStatus,
+            payment_method_details: order.payment_method_details || ''
+          }
+        }
+      );
+      throw gwErr;
+    }
+
+    lockedOrder.payment_method_details = `Refunded: ${refund.id || 'Processed'}`;
+    await lockedOrder.save();
 
     // Remove from permanent revenue ledger
     try {

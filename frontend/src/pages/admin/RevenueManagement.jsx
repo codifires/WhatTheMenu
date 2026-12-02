@@ -1,33 +1,33 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { adminAPI } from '../../services/api'
 import toast from 'react-hot-toast'
-import { 
-  TrendingUp, BarChart3, Trophy, CreditCard, Calendar, 
-  CalendarDays, Inbox, IndianRupee, Filter, ArrowUpRight, 
+import {
+  TrendingUp, BarChart3, Trophy, CreditCard, Calendar,
+  CalendarDays, Inbox, IndianRupee, Filter, ArrowUpRight,
   CheckCircle2, Sparkles, Layers, ShieldCheck
 } from 'lucide-react'
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const MONTH_FULL  = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
 const RevenueManagement = () => {
   const now = new Date()
-  const [loading, setLoading]                 = useState(true)
-  const [data, setData]                       = useState(null)           // API response
-  const [view, setView]                       = useState('daily')        // yearly | monthly | daily (default daily)
-  const [selectedYear, setYear]               = useState(now.getFullYear())
-  const [selectedMonth, setMonth]             = useState(now.getMonth() + 1)
-  const [selectedDay, setDay]                 = useState('all')          // 'all' or number 1..31
+  const [loading, setLoading] = useState(true)
+  const [data, setData] = useState(null)           // API response
+  const [view, setView] = useState('daily')        // yearly | monthly | daily (default daily)
+  const [selectedYear, setYear] = useState(now.getFullYear())
+  const [selectedMonth, setMonth] = useState(now.getMonth() + 1)
+  const [selectedDay, setDay] = useState('all')          // 'all' or number 1..31
   const [selectedMonthFilter, setMonthFilter] = useState('all')          // 'all' or number 1..12 in monthly view
-  const [availableYears, setYears]            = useState([now.getFullYear()])
-  const [selectedIndex, setIdx]               = useState(0)
+  const [availableYears, setYears] = useState([now.getFullYear()])
+  const [selectedIndex, setIdx] = useState(0)
 
   const fetchRevenue = useCallback(async (v, y, m) => {
     setLoading(true)
     try {
       const params = { view: v }
-      if (v === 'monthly' || v === 'daily') params.year  = y
-      if (v === 'daily')                    params.month = m
+      if (v === 'monthly' || v === 'daily') params.year = y
+      if (v === 'daily') params.month = m
       const res = await adminAPI.getRevenue(params)
       setData(res.data.data)
       if (res.data.data?.availableYears?.length) {
@@ -75,12 +75,22 @@ const RevenueManagement = () => {
   }, [daysInMonth])
 
   const history = data?.history || []
+  const monthsWithData = data?.monthsWithData || []
+  const latestPeriod = data?.latestPeriod || null
+
+  const monthsDataMap = useMemo(() => {
+    return new Map(monthsWithData.map(m => [m.month, m]))
+  }, [monthsWithData])
 
   // Map days that have real data
-  const daysWithData = useMemo(() => {
-    if (view !== 'daily') return new Set()
-    return new Set(history.map(h => h._id?.day).filter(Boolean))
+  const daysDataMap = useMemo(() => {
+    if (view !== 'daily') return new Map()
+    return new Map(history.filter(h => h._id?.day).map(h => [h._id.day, h]))
   }, [history, view])
+
+  const daysWithData = useMemo(() => {
+    return new Set(daysDataMap.keys())
+  }, [daysDataMap])
 
   // Compute selected data for hero card
   const heroData = useMemo(() => {
@@ -131,12 +141,12 @@ const RevenueManagement = () => {
   }, [loading, data, view, selectedDay, selectedMonthFilter, selectedYear, selectedMonth, history, selectedIndex])
 
   const totalRevenue = history.reduce((s, h) => s + (h.total || 0), 0)
-  const bestRevenue  = history.length ? Math.max(...history.map(h => h.total || 0)) : 0
-  const maxTotal     = bestRevenue || 1
+  const bestRevenue = history.length ? Math.max(...history.map(h => h.total || 0)) : 0
+  const maxTotal = bestRevenue || 1
 
   const formatLabel = (hist) => {
     if (!hist._id) return 'Unknown'
-    if (view === 'yearly')  return `Year ${hist._id.year}`
+    if (view === 'yearly') return `Year ${hist._id.year}`
     if (view === 'monthly') return `${MONTH_NAMES[hist._id.month - 1]} ${hist._id.year}`
     return new Date(hist._id.year, hist._id.month - 1, hist._id.day)
       .toLocaleDateString('default', { weekday: 'short', month: 'short', day: 'numeric' })
@@ -144,7 +154,7 @@ const RevenueManagement = () => {
 
   const isCurrentPeriod = (hist) => {
     if (!hist._id) return false
-    if (view === 'yearly')  return hist._id.year === now.getFullYear()
+    if (view === 'yearly') return hist._id.year === now.getFullYear()
     if (view === 'monthly') return hist._id.month === now.getMonth() + 1 && hist._id.year === now.getFullYear()
     return hist._id.day === now.getDate() && hist._id.month === now.getMonth() + 1 && hist._id.year === now.getFullYear()
   }
@@ -307,11 +317,14 @@ const RevenueManagement = () => {
                     fontFamily: "'Inter',sans-serif"
                   }}
                 >
-                  {MONTH_FULL.map((m, idx) => (
-                    <option key={idx} value={idx + 1} style={{ background: '#131b2e', color: '#ffffff' }}>
-                      {m}
-                    </option>
-                  ))}
+                  {MONTH_FULL.map((m, idx) => {
+                    const mInfo = monthsDataMap.get(idx + 1)
+                    return (
+                      <option key={idx} value={idx + 1} style={{ background: '#131b2e', color: '#ffffff' }}>
+                        {mInfo ? `${m} • ₹${(mInfo.total || 0).toLocaleString()}` : m}
+                      </option>
+                    )
+                  })}
                 </select>
               </div>
             </>
@@ -362,7 +375,8 @@ const RevenueManagement = () => {
 
               {daysArray.map(dayNum => {
                 const isSelected = selectedDay === dayNum
-                const hasData = daysWithData.has(dayNum)
+                const dayInfo = daysDataMap.get(dayNum)
+                const hasData = Boolean(dayInfo)
                 return (
                   <button
                     key={dayNum}
@@ -379,20 +393,20 @@ const RevenueManagement = () => {
                       background: isSelected
                         ? 'linear-gradient(135deg,#7c3aed,#4f46e5)'
                         : hasData
-                        ? 'rgba(124,58,237,0.14)'
+                        ? 'rgba(124,58,237,0.22)'
                         : 'transparent',
-                      color: isSelected ? '#ffffff' : hasData ? '#c4b5fd' : 'var(--text-tertiary)',
+                      color: isSelected ? '#ffffff' : hasData ? '#ddd6fe' : 'var(--text-tertiary)',
                       outline: isSelected
-                        ? '1px solid rgba(124,58,237,0.4)'
+                        ? '1px solid rgba(124,58,237,0.55)'
                         : hasData
-                        ? '1px solid rgba(124,58,237,0.25)'
+                        ? '1px solid rgba(167,139,250,0.45)'
                         : '1px solid var(--border-light, rgba(255,255,255,0.06))',
-                      boxShadow: isSelected ? '0 2px 10px rgba(124,58,237,0.3)' : 'none',
+                      boxShadow: isSelected ? '0 2px 10px rgba(124,58,237,0.35)' : hasData ? '0 0 10px rgba(124,58,237,0.12)' : 'none',
                       fontFamily: "'Inter',sans-serif",
                       transition: 'all 0.15s',
                       position: 'relative'
                     }}
-                    title={hasData ? `Day ${dayNum}: Renewals recorded` : `Day ${dayNum}`}
+                    title={hasData ? `Day ${dayNum}: ₹${(dayInfo.total || 0).toLocaleString()} (${dayInfo.count || 0} renewal${dayInfo.count !== 1 ? 's' : ''})` : `Day ${dayNum}`}
                   >
                     {dayNum}
                     {hasData && !isSelected && (
@@ -400,8 +414,8 @@ const RevenueManagement = () => {
                         position: 'absolute',
                         top: 2,
                         right: 2,
-                        width: 4,
-                        height: 4,
+                        width: 5,
+                        height: 5,
                         borderRadius: '50%',
                         background: '#a78bfa'
                       }} />
@@ -473,14 +487,14 @@ const RevenueManagement = () => {
                       background: isSelected
                         ? 'linear-gradient(135deg,#7c3aed,#4f46e5)'
                         : hasData
-                        ? 'rgba(124,58,237,0.14)'
-                        : 'transparent',
+                          ? 'rgba(124,58,237,0.14)'
+                          : 'transparent',
                       color: isSelected ? '#ffffff' : hasData ? '#c4b5fd' : 'var(--text-tertiary)',
                       outline: isSelected
                         ? '1px solid rgba(124,58,237,0.4)'
                         : hasData
-                        ? '1px solid rgba(124,58,237,0.25)'
-                        : '1px solid var(--border-light, rgba(255,255,255,0.06))',
+                          ? '1px solid rgba(124,58,237,0.25)'
+                          : '1px solid var(--border-light, rgba(255,255,255,0.06))',
                       boxShadow: isSelected ? '0 2px 10px rgba(124,58,237,0.3)' : 'none',
                       fontFamily: "'Inter',sans-serif",
                       transition: 'all 0.15s'
@@ -519,7 +533,7 @@ const RevenueManagement = () => {
             accent: '#818cf8'
           },
           {
-            label: 'Peak Revenue Day',
+            label: view === 'daily' ? 'Peak Revenue Day' : view === 'monthly' ? 'Peak Revenue Month' : 'Peak Revenue Year',
             value: `₹${bestRevenue.toLocaleString()}`,
             sub: 'Highest subscription period',
             icon: Trophy,
@@ -530,7 +544,7 @@ const RevenueManagement = () => {
           },
           {
             label: 'Total Plan Renewals',
-            value: `${history.reduce((s,h) => s + (h.count || 0), 0)} renewals`,
+            value: `${history.reduce((s, h) => s + (h.count || 0), 0)} renewals`,
             sub: 'Tenant subscriptions collected',
             icon: CreditCard,
             bg: 'rgba(6,182,212,0.08)',
@@ -551,8 +565,8 @@ const RevenueManagement = () => {
                 boxShadow: 'var(--shadow-card)',
                 transition: 'transform 0.2s, box-shadow 0.2s',
               }}
-              onMouseEnter={e => { e.currentTarget.style.transform='translateY(-2px)' }}
-              onMouseLeave={e => { e.currentTarget.style.transform='translateY(0)' }}
+              onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)' }}
+              onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)' }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                 <span style={{ fontSize: 11, color: 'var(--text-tertiary)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5 }}>
@@ -564,7 +578,7 @@ const RevenueManagement = () => {
               </div>
               <p style={{ fontSize: 24, fontWeight: 900, color: 'var(--text-primary)', margin: '0 0 4px', fontFamily: "'Outfit',sans-serif", letterSpacing: '-0.5px' }}>
                 {loading ? (
-                  <span style={{ display:'inline-block', width:80, height:24, borderRadius:6, background:'var(--border-medium)', opacity: 0.5 }} />
+                  <span style={{ display: 'inline-block', width: 80, height: 24, borderRadius: 6, background: 'var(--border-medium)', opacity: 0.5 }} />
                 ) : (
                   card.value
                 )}
@@ -611,8 +625,8 @@ const RevenueManagement = () => {
                 {view === 'daily' && selectedDay !== 'all'
                   ? `Day ${selectedDay} Subscriptions`
                   : view === 'monthly' && selectedMonthFilter !== 'all'
-                  ? `${MONTH_NAMES[Number(selectedMonthFilter) - 1]} SaaS Billings`
-                  : 'Platform SaaS Overview'}
+                    ? `${MONTH_NAMES[Number(selectedMonthFilter) - 1]} SaaS Billings`
+                    : 'Platform SaaS Overview'}
               </span>
               <span style={{
                 fontSize: 10,
@@ -647,7 +661,7 @@ const RevenueManagement = () => {
               lineHeight: 1
             }}>
               {loading ? (
-                <span style={{ display:'inline-block', width:140, height:48, borderRadius:12, background:'var(--border-medium)', opacity: 0.5 }} />
+                <span style={{ display: 'inline-block', width: 140, height: 48, borderRadius: 12, background: 'var(--border-medium)', opacity: 0.5 }} />
               ) : (
                 `₹${heroData.total.toLocaleString()}`
               )}
@@ -706,8 +720,8 @@ const RevenueManagement = () => {
                 {view === 'yearly'
                   ? 'Yearly SaaS Billings'
                   : view === 'monthly'
-                  ? `Monthly SaaS Billings — ${selectedYear}`
-                  : `Daily SaaS Billings — ${MONTH_FULL[selectedMonth - 1]} ${selectedYear}`}
+                    ? `Monthly SaaS Billings — ${selectedYear}`
+                    : `Daily SaaS Billings — ${MONTH_FULL[selectedMonth - 1]} ${selectedYear}`}
               </h2>
               <p style={{ fontSize: 11, color: 'var(--text-tertiary)', margin: '2px 0 0', fontWeight: 500 }}>
                 Select any row to inspect metrics in the summary card.
@@ -731,7 +745,7 @@ const RevenueManagement = () => {
                 <div key={i} style={{ height: 56, borderRadius: 12, background: 'var(--bg-input)', opacity: 0.5 }} />
               ))
             ) : history.length === 0 ? (
-              <div style={{ padding: '60px 20px', textAlign: 'center' }}>
+              <div style={{ padding: '48px 20px', textAlign: 'center' }}>
                 <div style={{ width: 48, height: 48, borderRadius: 12, background: 'rgba(255,255,255,0.04)', color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>
                   <Inbox size={24} />
                 </div>
@@ -739,6 +753,35 @@ const RevenueManagement = () => {
                 <p style={{ fontSize: 12, color: 'var(--text-tertiary)', margin: '4px 0 0' }}>
                   {view === 'daily' ? 'Try picking a different month or year above.' : 'Tenant subscription payments will appear here.'}
                 </p>
+                {latestPeriod && (view !== 'daily' || latestPeriod.year !== selectedYear || latestPeriod.month !== selectedMonth) && (
+                  <button
+                    onClick={() => {
+                      setView('daily')
+                      setYear(latestPeriod.year)
+                      setMonth(latestPeriod.month)
+                      setDay('all')
+                      setMonthFilter('all')
+                      fetchRevenue('daily', latestPeriod.year, latestPeriod.month)
+                    }}
+                    style={{
+                      marginTop: 14,
+                      padding: '8px 14px',
+                      borderRadius: 10,
+                      border: '1px solid rgba(124,58,237,0.4)',
+                      background: 'rgba(124,58,237,0.16)',
+                      color: '#ddd6fe',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6
+                    }}
+                  >
+                    <span>View {MONTH_FULL[latestPeriod.month - 1]} {latestPeriod.year} Billings</span>
+                    <ArrowUpRight size={14} />
+                  </button>
+                )}
               </div>
             ) : (
               history.map((hist, i) => {
@@ -746,8 +789,8 @@ const RevenueManagement = () => {
                 const isSelected = view === 'daily'
                   ? (selectedDay !== 'all' ? hist._id?.day === Number(selectedDay) : i === selectedIndex)
                   : view === 'monthly'
-                  ? (selectedMonthFilter !== 'all' ? hist._id?.month === Number(selectedMonthFilter) : i === selectedIndex)
-                  : i === selectedIndex
+                    ? (selectedMonthFilter !== 'all' ? hist._id?.month === Number(selectedMonthFilter) : i === selectedIndex)
+                    : i === selectedIndex
 
                 const pct = maxTotal > 0 ? Math.min(((hist.total || 0) / maxTotal) * 100, 100) : 0
 

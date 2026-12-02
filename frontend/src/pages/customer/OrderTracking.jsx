@@ -84,20 +84,49 @@ const OrderTrackingContent = () => {
   const [downloadingPdf, setDownloadingPdf] = useState(false)
   const [pdfFallbackError, setPdfFallbackError] = useState(false)
   const [showReceiptPreview, setShowReceiptPreview] = useState(false)
+  const [pastOrders, setPastOrders] = useState([])
+  const [showPastOrders, setShowPastOrders] = useState(false)
+
+  const COMPLETED_GRACE_MS = 30 * 60 * 1000 // Option B: Keep completed orders auto-focused for 30 minutes
+  const HISTORY_TTL_MS = 12 * 60 * 60 * 1000 // Auto-prune stored receipts older than 12 hours
+
+  const isOrderActiveOrWithinGrace = (entry, now = Date.now()) => {
+    if (!entry) return false
+    if (entry.status === 'cancelled') return false
+    if (entry.status === 'completed') {
+      const doneAt = entry.completedAt ? new Date(entry.completedAt).getTime() : new Date(entry.createdAt || now).getTime()
+      return (now - doneAt) <= COMPLETED_GRACE_MS
+    }
+    return true
+  }
 
   useEffect(() => {
+    const now = Date.now()
     let saved = []
     try {
       saved = JSON.parse(localStorage.getItem('myOrders') || '[]')
     } catch (e) {
       localStorage.setItem('myOrders', '[]')
     }
-    const cafeOrders = saved.filter(o => o.cafeId === cafeId)
-    setMyOrders(cafeOrders)
 
-    // Auto-track the most recent order if none in URL
-    if (!orderNumber && cafeOrders.length > 0) {
-      setOrderNumber(cafeOrders[0].orderNumber)
+    // Prune entries older than 12h globally
+    const freshSaved = Array.isArray(saved)
+      ? saved.filter(o => !o?.createdAt || (now - new Date(o.createdAt).getTime()) <= HISTORY_TTL_MS)
+      : []
+    if (freshSaved.length !== saved.length) {
+      localStorage.setItem('myOrders', JSON.stringify(freshSaved))
+    }
+
+    const cafeOrders = freshSaved.filter(o => o.cafeId === cafeId || o.cafeSlug === cafeId)
+    const activeOrders = cafeOrders.filter(o => isOrderActiveOrWithinGrace(o, now))
+    const archivedOrders = cafeOrders.filter(o => !isOrderActiveOrWithinGrace(o, now))
+
+    setMyOrders(activeOrders)
+    setPastOrders(archivedOrders)
+
+    // Auto-track only active orders or orders completed within the 30-minute grace window
+    if (!orderNumber && activeOrders.length > 0) {
+      setOrderNumber(activeOrders[0].orderNumber)
     }
   }, [cafeId, orderNumber])
 
@@ -125,14 +154,21 @@ const OrderTrackingContent = () => {
           playHardwareAlert('ready')
         }
 
-        if (data.status === 'completed') {
+        if (data.status === 'completed' || data.status === 'cancelled') {
           try {
             const saved = JSON.parse(localStorage.getItem('myOrders') || '[]')
-            const updated = saved.map(o => o.orderNumber === data.order_number ? { ...o, status: 'completed' } : o)
+            const completedTs = Date.now()
+            const updated = saved.map(o =>
+              o.orderNumber === data.order_number
+                ? { ...o, status: data.status, completedAt: o.completedAt || completedTs }
+                : o
+            )
             localStorage.setItem('myOrders', JSON.stringify(updated))
           } catch (e) {}
 
-          toast.success('Your order is complete! We would love your feedback.', { duration: 5000 })
+          if (data.status === 'completed') {
+            toast.success('Your order is complete! We would love your feedback.', { duration: 5000 })
+          }
         }
       }
     })
@@ -149,13 +185,29 @@ const OrderTrackingContent = () => {
         customerAPI.getCafeMenu(cafeId).then(cRes => setCafeDetails(cRes.data.data.cafe)).catch(() => {})
       }
 
-      setOrder(res.data.data)
+      const fetchedOrder = res.data.data
+      setOrder(fetchedOrder)
 
-      if (res.data.data.order_status === 'completed') {
+      if (fetchedOrder.order_status === 'completed' || fetchedOrder.order_status === 'cancelled') {
         try {
           const saved = JSON.parse(localStorage.getItem('myOrders') || '[]')
-          const updated = saved.map(o => o.orderNumber === res.data.data.order_number ? { ...o, status: 'completed' } : o)
+          const doneTs = fetchedOrder.updated_at ? new Date(fetchedOrder.updated_at).getTime() : Date.now()
+          const updated = saved.map(o =>
+            o.orderNumber === fetchedOrder.order_number
+              ? { ...o, status: fetchedOrder.order_status, completedAt: o.completedAt || doneTs }
+              : o
+          )
           localStorage.setItem('myOrders', JSON.stringify(updated))
+
+          // If user landed via auto-select (no explicit ?track= param) and the 30-min grace window elapsed, hide it into Past Receipts
+          if (!searchParams.get('track') && !isOrderActiveOrWithinGrace({ status: fetchedOrder.order_status, completedAt: doneTs })) {
+            const cafeOrders = updated.filter(o => o.cafeId === cafeId || o.cafeSlug === cafeId)
+            setMyOrders(cafeOrders.filter(o => isOrderActiveOrWithinGrace(o)))
+            setPastOrders(cafeOrders.filter(o => !isOrderActiveOrWithinGrace(o)))
+            setOrder(null)
+            setOrderNumber('')
+            return
+          }
         } catch (e) {}
       }
     } catch (error) {
@@ -320,13 +372,13 @@ const OrderTrackingContent = () => {
 
       {/* ── No Recent Orders Empty State ── */}
       {!order && myOrders.length === 0 && !loading && (
-        <div style={{ textAlign: 'center', padding: '60px 20px', background: 'var(--bg-card)', borderRadius: 24, border: '1px solid var(--border-medium)', boxShadow: 'var(--shadow-card)' }}>
+        <div style={{ textAlign: 'center', padding: '54px 20px', background: 'var(--bg-card)', borderRadius: 24, border: '1px solid var(--border-medium)', boxShadow: 'var(--shadow-card)' }}>
           <div style={{ width: 64, height: 64, borderRadius: 20, background: 'var(--border-light)', color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
             <UtensilsCrossed size={32} />
           </div>
           <h2 style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 6px' }}>No Active Orders</h2>
           <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 24px', maxWidth: 280, marginInline: 'auto' }}>
-            You haven't placed an order yet. Check out the menu and order your favorite dishes!
+            You haven't placed an order recently. Check out the menu and order your favorite dishes!
           </p>
           <button
             onClick={() => navigate(`/${cafeId}/menu`)}
@@ -344,6 +396,81 @@ const OrderTrackingContent = () => {
           >
             Explore Menu
           </button>
+
+          {pastOrders.length > 0 && (
+            <div style={{ marginTop: 26, paddingTop: 18, borderTop: '1px solid var(--border-medium)', textAlign: 'left' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: showPastOrders ? 12 : 0 }}>
+                <button
+                  onClick={() => setShowPastOrders(prev => !prev)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    color: 'var(--text-secondary)',
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6
+                  }}
+                >
+                  <Clock size={14} />
+                  <span>{showPastOrders ? 'Hide' : 'View'} Today's Past Receipts ({pastOrders.length})</span>
+                </button>
+                <button
+                  onClick={() => {
+                    try {
+                      const saved = JSON.parse(localStorage.getItem('myOrders') || '[]')
+                      const remaining = saved.filter(o => o.cafeId !== cafeId && o.cafeSlug !== cafeId)
+                      localStorage.setItem('myOrders', JSON.stringify(remaining))
+                    } catch {}
+                    setPastOrders([])
+                    toast.success('Order history cleared')
+                  }}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    color: 'var(--text-tertiary)',
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Clear History
+                </button>
+              </div>
+              {showPastOrders && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {pastOrders.map((po, i) => (
+                    <button
+                      key={i}
+                      onClick={() => setOrderNumber(po.orderNumber)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '10px 14px',
+                        borderRadius: 12,
+                        background: 'var(--bg-main)',
+                        border: '1px solid var(--border-medium)',
+                        color: 'var(--text-primary)',
+                        fontSize: 12.5,
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <span>Token {po.tokenNumber || po.orderNumber.slice(-4)}</span>
+                      <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+                        {new Date(po.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • View Receipt →
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -449,7 +576,7 @@ const OrderTrackingContent = () => {
                 background: 'var(--accent-gradient)', 
                 borderRadius: 2, 
                 transition: 'width 0.5s cubic-bezier(0.4, 0, 0.2, 1)', 
-                width: `calc(${(currentStepIdx / (STATUS_STEPS.length - 1)) * 100}% - 40px)` 
+                width: currentStepIdx === 0 ? '0%' : `calc(${(currentStepIdx / (STATUS_STEPS.length - 1)) * 100}% - 40px)` 
               }} />
 
               {/* Step Bubbles */}
@@ -496,56 +623,58 @@ const OrderTrackingContent = () => {
 
           </div>
 
-          {/* ── Table Assistance Actions (Call Waiter / Request Bill) ── */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <button
-              onClick={() => handleStaffAlert('waiter')}
-              disabled={alertSent.waiter}
-              style={{
-                padding: '12px 14px',
-                borderRadius: 14,
-                border: '1px solid var(--border-medium)',
-                background: alertSent.waiter ? 'rgba(16, 185, 129, 0.12)' : 'var(--bg-card)',
-                color: alertSent.waiter ? '#10b981' : 'var(--text-primary)',
-                fontSize: 13,
-                fontWeight: 700,
-                cursor: alertSent.waiter ? 'default' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-                boxShadow: 'var(--shadow-card)',
-                transition: 'all 0.2s ease'
-              }}
-            >
-              {alertSent.waiter ? <CheckCircle2 size={16} /> : <Bell size={16} />}
-              <span>{alertSent.waiter ? 'Waiter Called' : 'Call Waiter'}</span>
-            </button>
+          {/* ── Table Assistance Actions (Only for active orders) ── */}
+          {order.order_status !== 'completed' && order.order_status !== 'cancelled' && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <button
+                onClick={() => handleStaffAlert('waiter')}
+                disabled={alertSent.waiter}
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: 14,
+                  border: '1px solid var(--border-medium)',
+                  background: alertSent.waiter ? 'rgba(16, 185, 129, 0.12)' : 'var(--bg-card)',
+                  color: alertSent.waiter ? '#10b981' : 'var(--text-primary)',
+                  fontSize: 13,
+                  fontWeight: 700,
+                  cursor: alertSent.waiter ? 'default' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  boxShadow: 'var(--shadow-card)',
+                  transition: 'all 0.2s ease'
+                }}
+              >
+                {alertSent.waiter ? <CheckCircle2 size={16} /> : <Bell size={16} />}
+                <span>{alertSent.waiter ? 'Waiter Called' : 'Call Waiter'}</span>
+              </button>
 
-            <button
-              onClick={() => handleStaffAlert('bill')}
-              disabled={alertSent.bill}
-              style={{
-                padding: '12px 14px',
-                borderRadius: 14,
-                border: '1px solid var(--border-medium)',
-                background: alertSent.bill ? 'rgba(16, 185, 129, 0.12)' : 'var(--bg-card)',
-                color: alertSent.bill ? '#10b981' : 'var(--text-primary)',
-                fontSize: 13,
-                fontWeight: 700,
-                cursor: alertSent.bill ? 'default' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-                boxShadow: 'var(--shadow-card)',
-                transition: 'all 0.2s ease'
-              }}
-            >
-              {alertSent.bill ? <CheckCircle2 size={16} /> : <Receipt size={16} />}
-              <span>{alertSent.bill ? 'Bill Requested' : 'Request Bill'}</span>
-            </button>
-          </div>
+              <button
+                onClick={() => handleStaffAlert('bill')}
+                disabled={alertSent.bill}
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: 14,
+                  border: '1px solid var(--border-medium)',
+                  background: alertSent.bill ? 'rgba(16, 185, 129, 0.12)' : 'var(--bg-card)',
+                  color: alertSent.bill ? '#10b981' : 'var(--text-primary)',
+                  fontSize: 13,
+                  fontWeight: 700,
+                  cursor: alertSent.bill ? 'default' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  boxShadow: 'var(--shadow-card)',
+                  transition: 'all 0.2s ease'
+                }}
+              >
+                {alertSent.bill ? <CheckCircle2 size={16} /> : <Receipt size={16} />}
+                <span>{alertSent.bill ? 'Bill Requested' : 'Request Bill'}</span>
+              </button>
+            </div>
+          )}
 
           {/* ── Itemized Receipt Summary ── */}
           <div style={{ 

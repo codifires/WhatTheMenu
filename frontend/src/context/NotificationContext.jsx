@@ -92,6 +92,16 @@ export const NotificationProvider = ({ children }) => {
     }
   })
 
+  // Reload saved notifications cleanly when switching logged-in account/guest
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(storageKey)
+      setNotifications(saved ? JSON.parse(saved) : [])
+    } catch {
+      setNotifications([])
+    }
+  }, [storageKey])
+
   // Persist notifications on change
   useEffect(() => {
     try {
@@ -189,7 +199,7 @@ export const NotificationProvider = ({ children }) => {
             title: `${isUrgent ? '🚨 URGENT Support' : '🎧 Support'}: #${t.ticket_number || ''}`,
             message: `From ${cafeName}: "${t.subject}"`,
             type: 'support',
-            link: '/admin/support-tickets',
+            link: '/admin/support',
             createdAt: t.created_at || t.createdAt,
             silent: true,
             meta: { ticketId: t._id, priority: t.priority, status: t.status }
@@ -208,13 +218,13 @@ export const NotificationProvider = ({ children }) => {
           const cafeName = s.cafe_id?.name || 'Café'
           addNotification({
             id: `subreq_${s._id}`,
-            title: `💳 Subscription Request: ${(s.requested_plan || 'Pro').toUpperCase()}`,
+            title: `💳 Subscription Request: ${(s.plan_name || 'Pro').toUpperCase()}`,
             message: `${cafeName} requested an upgrade. Action required.`,
             type: 'plan',
             link: '/admin/subscriptions',
-            createdAt: s.createdAt,
+            createdAt: s.created_at || s.createdAt,
             silent: true,
-            meta: { requestId: s._id, plan: s.requested_plan }
+            meta: { requestId: s._id, plan: s.plan_name }
           })
         })
       } catch (err) {
@@ -227,7 +237,7 @@ export const NotificationProvider = ({ children }) => {
     if (user.role !== 'superadmin' && cafeOwnerId) {
       // A. Live Pending Orders
       try {
-        const ordersRes = await ownerAPI.getOrders({ status: 'pending' })
+        const ordersRes = await ownerAPI.getOrders({ status: 'new' })
         const pendingOrders = ordersRes.data?.data || []
 
         pendingOrders.forEach(o => {
@@ -518,10 +528,10 @@ export const NotificationProvider = ({ children }) => {
         addNotification({
           id: `revenue_${Date.now()}`,
           title: `💰 Subscription Revenue: ₹${data.amount}`,
-          message: `${data.cafe_name || 'Café'} subscribed to ${(data.plan || 'Pro').toUpperCase()} plan.`,
+          message: `${data.cafe_name || 'Café'} subscribed to ${(data.plan_name || data.plan || 'Pro').toUpperCase()} plan.`,
           type: 'plan',
           link: '/admin/subscriptions',
-          meta: { amount: data.amount, plan: data.plan }
+          meta: { amount: data.amount, plan: data.plan_name || data.plan }
         })
 
         toast.success(`💰 New Revenue: ₹${data.amount} from ${data.cafe_name || 'Café'}!`, {
@@ -543,7 +553,7 @@ export const NotificationProvider = ({ children }) => {
           title: `${isUrgent ? '🚨 URGENT Support' : '🎧 Support'}: #${data.ticket_number || ''}`,
           message: `From ${data.cafe_name || 'Café'}: "${data.subject}"`,
           type: 'support',
-          link: '/admin/support-tickets',
+          link: '/admin/support',
           meta: { ticketId: data.id, priority: data.priority }
         })
 

@@ -24,9 +24,19 @@ const protect = async (req, res, next) => {
 
     if (decoded.role === 'superadmin') {
       req.user = await Admin.findById(decoded.id);
-      if (req.user) req.user.role = 'superadmin';
+      if (req.user) {
+        req.user.role = 'superadmin';
+        if (decoded.tv !== undefined && decoded.tv !== (req.user.token_version || 0)) {
+          return res.status(401).json({
+            success: false,
+            message: 'Admin session has been logged out. Please sign in again.',
+            code: 'AUTHENTICATION_ERROR',
+            request_id: req.id
+          });
+        }
+      }
     } else if (decoded.role === 'owner') {
-      req.user = await Cafe.findById(decoded.id);
+      req.user = await Cafe.findById(decoded.id).select('+active_sessions');
       if (req.user) req.user.role = 'owner';
     }
 
@@ -97,4 +107,32 @@ const authorize = (...roles) => {
   };
 };
 
-module.exports = { protect, authorize };
+// Block mutating operations on the shared demo cafe account
+const blockDemoMutation = (req, res, next) => {
+  if (req.user?.email === 'cafe@demo.com') {
+    return res.status(403).json({
+      success: false,
+      message: 'Demo Café account is read-only. Register your own café to save changes!',
+      code: 'DEMO_READ_ONLY',
+      request_id: req.id
+    });
+  }
+  next();
+};
+
+// Enforce active & unexpired subscription for owner operations
+const requireActiveSubscription = (req, res, next) => {
+  if (!req.user || req.user.role !== 'owner') return next();
+  const isExpired = req.user.subscription?.end_date && new Date(req.user.subscription.end_date) <= new Date();
+  if (req.user.subscription_status !== 'active' || isExpired) {
+    return res.status(403).json({
+      success: false,
+      message: 'Your subscription has expired or is suspended. Please renew your plan to continue.',
+      code: 'SUBSCRIPTION_REQUIRED',
+      request_id: req.id
+    });
+  }
+  next();
+};
+
+module.exports = { protect, authorize, blockDemoMutation, requireActiveSubscription };

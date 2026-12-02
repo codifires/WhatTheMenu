@@ -606,7 +606,12 @@ const OwnerLayout = ({ children }) => {
                         background: 'var(--brand-subtle)',
                         color: 'var(--brand-primary)'
                       }}>
-                        {user?.subscription_plan || 'Pro'} Plan · Active
+                        {(() => {
+                          const p = user?.subscription?.plan_name || user?.subscription_plan || 'starter'
+                          const label = p === 'pro_plus' ? 'Pro Plus' : p === 'pro' ? 'Pro' : 'Starter'
+                          const statusLabel = user?.subscription_status === 'active' ? 'Active' : (user?.subscription_status || 'Inactive')
+                          return `${label} Plan · ${statusLabel}`
+                        })()}
                       </span>
                     </div>
                   </div>

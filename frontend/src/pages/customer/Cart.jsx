@@ -7,20 +7,35 @@ import { UtensilsCrossed, PenLine, Trash2, ShoppingBag, ArrowRight } from 'lucid
 
 const Cart = () => {
   const { cafeId } = useParams()
-  const { items, updateQuantity, removeItem, clearCart, totalAmount, totalItems } = useCart()
+  const { items, cafeId: cartCafeId, updateQuantity, removeItem, clearCart, syncCartPrices, totalAmount, totalItems } = useCart()
   const navigate = useNavigate()
   const [taxPercentage, setTaxPercentage] = useState(0)
   const [cafeName, setCafeName] = useState('')
+  const [cafeUnavailable, setCafeUnavailable] = useState(false)
+  const [isClosed, setIsClosed] = useState(false)
   const [tableNumber, setTableNumber] = useState(() => localStorage.getItem('customer_table') || '')
   const [notes, setNotes] = useState(() => localStorage.getItem('order_notes') || '')
 
   useEffect(() => {
     customerAPI.getCafeMenu(cafeId)
       .then(res => {
-        setTaxPercentage(res.data.data.cafe.tax_percentage || 0)
-        setCafeName(res.data.data.cafe.name || '')
+        const fetchedCafe = res.data.data.cafe
+        setTaxPercentage(fetchedCafe.tax_percentage || 0)
+        setCafeName(fetchedCafe.name || '')
+        setIsClosed(fetchedCafe.is_open === false)
+        // Clear stale cart if it belonged to a completely different café
+        if (cartCafeId && cartCafeId !== cafeId && cartCafeId !== fetchedCafe.id) {
+          clearCart()
+          toast('Cleared items from a previous restaurant cart.', { icon: '🛒' })
+        } else if (Array.isArray(res.data.data.allItems)) {
+          syncCartPrices(res.data.data.allItems)
+        }
       })
-      .catch(() => {})
+      .catch(err => {
+        if (err.response?.status === 403 || err.response?.status === 404) {
+          setCafeUnavailable(true)
+        }
+      })
   }, [cafeId])
 
   const handleNotesChange = (val) => {

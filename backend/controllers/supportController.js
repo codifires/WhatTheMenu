@@ -61,19 +61,20 @@ const createTicket = async (req, res, next) => {
     try {
       const settings = await Settings.getSettings();
       if (settings.contact_email) {
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         await sendEmail({
           email: settings.contact_email,
           subject: `[${priority.toUpperCase()} SUPPORT] New Ticket #${ticketNumber} from ${cafe.name}`,
           html: `
             <div style="font-family: sans-serif; max-width: 600px; padding: 20px; background: #0f172a; color: #f8fafc; border-radius: 12px;">
               <h2 style="color: #38bdf8; margin-top: 0;">New Support Ticket Created</h2>
-              <p><strong>Café:</strong> ${cafe.name} (${cafe.email})</p>
+              <p><strong>Café:</strong> ${esc(cafe.name)} (${esc(cafe.email)})</p>
               <p><strong>Plan:</strong> ${isPro ? '💎 Pro Plus Plan (Priority SLA)' : 'Starter / Free'}</p>
-              <p><strong>Ticket ID:</strong> ${ticketNumber}</p>
-              <p><strong>Category:</strong> ${category}</p>
-              <p><strong>Subject:</strong> ${subject}</p>
+              <p><strong>Ticket ID:</strong> ${esc(ticketNumber)}</p>
+              <p><strong>Category:</strong> ${esc(category)}</p>
+              <p><strong>Subject:</strong> ${esc(subject)}</p>
               <div style="padding: 14px; background: #1e293b; border-left: 4px solid #38bdf8; border-radius: 6px; margin: 16px 0;">
-                <p style="margin: 0; white-space: pre-wrap;">${description}</p>
+                <p style="margin: 0; white-space: pre-wrap;">${esc(description)}</p>
               </div>
               <p style="color: #94a3b8; font-size: 13px;">Manage this ticket in the Admin Dashboard > Support Tickets.</p>
             </div>
@@ -239,19 +240,20 @@ const replyAndResolveTicket = async (req, res, next) => {
     if (ticket.cafe_id?.email && admin_reply) {
       try {
         const settings = await Settings.getSettings();
+        const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         await sendEmail({
           email: ticket.cafe_id.email,
           subject: `Update on Ticket #${ticket.ticket_number}: ${ticket.subject}`,
           html: `
             <div style="font-family: sans-serif; max-width: 600px; padding: 20px; background: #0f172a; color: #f8fafc; border-radius: 12px;">
-              <h2 style="color: #38bdf8; margin-top: 0;">${settings.platform_name || 'QRMenu'} Support Update</h2>
-              <p>Hello <strong>${ticket.cafe_id.name}</strong>,</p>
-              <p>There is an update regarding your support ticket <strong>#${ticket.ticket_number}</strong> (${ticket.subject}).</p>
+              <h2 style="color: #38bdf8; margin-top: 0;">${esc(settings.platform_name || 'QRMenu')} Support Update</h2>
+              <p>Hello <strong>${esc(ticket.cafe_id.name)}</strong>,</p>
+              <p>There is an update regarding your support ticket <strong>#${esc(ticket.ticket_number)}</strong> (${esc(ticket.subject)}).</p>
               <div style="padding: 14px; background: #1e293b; border-left: 4px solid #10b981; border-radius: 6px; margin: 16px 0;">
                 <p style="margin: 0 0 6px; font-weight: bold; color: #10b981;">Response from Support Team:</p>
-                <p style="margin: 0; white-space: pre-wrap;">${admin_reply}</p>
+                <p style="margin: 0; white-space: pre-wrap;">${esc(admin_reply)}</p>
               </div>
-              <p><strong>Status:</strong> <span style="text-transform: capitalize; color: #38bdf8;">${ticket.status}</span></p>
+              <p><strong>Status:</strong> <span style="text-transform: capitalize; color: #38bdf8;">${esc(ticket.status)}</span></p>
               <p style="color: #94a3b8; font-size: 13px;">You can view and reply from your Café Owner Dashboard under Help & Support.</p>
             </div>
           `

@@ -8,7 +8,7 @@ const loginValidator = [
       .normalizeEmail(),
     body('password')
       .isString().withMessage('Password must be a string')
-      .isLength({ min: 6 }).withMessage('Password must be at least 6 characters')
+      .isLength({ min: 6, max: 128 }).withMessage('Password must be between 6 and 128 characters')
   ]),
   validate
 ];
@@ -24,7 +24,7 @@ const registerValidator = [
       .normalizeEmail(),
     body('password')
       .isString().withMessage('Password must be a string')
-      .isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
+      .isLength({ min: 6, max: 128 }).withMessage('Password must be between 6 and 128 characters'),
     body('phone')
       .isString().withMessage('Phone must be a string')
       .trim()
@@ -58,7 +58,7 @@ const setPasswordValidator = [
   checkExact([
     body('password')
       .isString().withMessage('Password must be a string')
-      .isLength({ min: 6 }).withMessage('Password must be at least 6 characters')
+      .isLength({ min: 6, max: 128 }).withMessage('Password must be between 6 and 128 characters')
   ]),
   validate
 ];

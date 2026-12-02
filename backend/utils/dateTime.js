@@ -15,6 +15,11 @@ const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000; // 5 hours 30 mins
  */
 const getBusinessDateString = (date = new Date(), timeZone = DEFAULT_TIMEZONE) => {
   const d = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(d.getTime())) {
+    const err = new Error('Invalid calendar date format');
+    err.statusCode = 400;
+    throw err;
+  }
   return new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',

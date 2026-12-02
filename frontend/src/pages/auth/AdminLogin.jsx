@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
+import { authAPI } from '../../services/api'
 import toast from 'react-hot-toast'
 import { ShieldCheck, Mail, Lock, Eye, EyeOff, ArrowLeft, ArrowRight, Loader2 } from 'lucide-react'
 
@@ -9,7 +10,7 @@ const AdminLogin = () => {
   const [password, setPassword] = useState('')
   const [showPass, setShowPass] = useState(false)
   const [loading, setLoading] = useState(false)
-  const { login } = useAuth()
+  const { login, logout } = useAuth()
   const navigate = useNavigate()
 
   const handleSubmit = async (e) => {
@@ -27,8 +28,8 @@ const AdminLogin = () => {
       }
       if (user.role !== 'superadmin') {
         toast.error('Access denied. This portal is for Super Admins only.')
-        localStorage.removeItem('token')
-        localStorage.removeItem('user')
+        await authAPI.logout().catch(() => {})
+        logout()
         return
       }
       toast.success(`Welcome back, ${user.name}!`)

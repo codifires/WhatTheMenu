@@ -2,9 +2,9 @@ import { useState, useEffect } from 'react'
 import { adminAPI, publicAPI, SOCKET_URL } from '../../services/api'
 import toast from 'react-hot-toast'
 import { io } from 'socket.io-client'
-import { 
-  Crown, Zap, Gift, IndianRupee, Calendar, Check, 
-  X, Clock, History, AlertTriangle, CheckCircle2, 
+import {
+  Crown, Zap, Gift, IndianRupee, Calendar, Check,
+  X, Clock, History, AlertTriangle, CheckCircle2,
   ExternalLink, Search, RefreshCw, Copy
 } from 'lucide-react'
 
@@ -13,23 +13,24 @@ const STATUS_COLORS = {
   suspended: 'bg-rose-500/10 text-rose-400 border-rose-500/20',
   expired: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
   pending: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
+  cancelled: 'bg-slate-500/10 text-slate-400 border-slate-500/20',
 }
 
 export default function SubscriptionManagement() {
   const [subscriptions, setSubscriptions] = useState([])
   const [loading, setLoading] = useState(true)
   const [requests, setRequests] = useState([])
-  const [basicPrice, setBasicPrice] = useState(199)
-  const [starterPrice, setStarterPrice] = useState(299)
-  const [proPrice, setProPrice] = useState(499)
+  const [starterPrice, setStarterPrice] = useState(199)
+  const [proPrice, setProPrice] = useState(299)
+  const [proPlusPrice, setProPlusPrice] = useState(499)
   const [historyModalOpen, setHistoryModalOpen] = useState(false)
   const [historyData, setHistoryData] = useState([])
   const [historyCafeName, setHistoryCafeName] = useState('')
   const [copiedUTR, setCopiedUTR] = useState(null)
   const [searchQuery, setSearchQuery] = useState('')
 
-  useEffect(() => { 
-    fetchSubscriptions() 
+  useEffect(() => {
+    fetchSubscriptions()
     fetchRequests()
     fetchPrices()
 
@@ -55,10 +56,10 @@ export default function SubscriptionManagement() {
     try {
       const res = await publicAPI.getSettings()
       const d = res.data?.data || {}
-      if (d.basic_price) setBasicPrice(d.basic_price)
       if (d.starter_price) setStarterPrice(d.starter_price)
       if (d.pro_price) setProPrice(d.pro_price)
-    } catch (err) {}
+      if (d.pro_plus_price) setProPlusPrice(d.pro_plus_price)
+    } catch (err) { }
   }
 
   const fetchSubscriptions = async () => {
@@ -77,7 +78,7 @@ export default function SubscriptionManagement() {
     try {
       const res = await adminAPI.getSubscriptionRequests()
       setRequests(res.data?.data?.filter(r => r.status === 'pending') || [])
-    } catch (err) {}
+    } catch (err) { }
   }
 
   const handleApprove = async (id) => {
@@ -103,13 +104,13 @@ export default function SubscriptionManagement() {
 
   const fetchHistory = async (cafeId, cafeName) => {
     if (!cafeId) {
-      toast.error('Cannot fetch history: Café details missing or deleted')
+      toast.error('Cannot fetch history: Café identifier missing')
       return
     }
     try {
       const res = await adminAPI.getSubscriptionHistory(cafeId)
       setHistoryData(res.data?.data || [])
-      setHistoryCafeName(cafeName)
+      setHistoryCafeName(cafeName || 'Deleted Café')
       setHistoryModalOpen(true)
     } catch {
       toast.error('Failed to load history')
@@ -126,10 +127,12 @@ export default function SubscriptionManagement() {
   const filteredSubscriptions = subscriptions.filter(s => {
     if (!searchQuery) return true
     const q = searchQuery.toLowerCase()
+    const cafeLabel = s.cafe_id?.name || (s.cafe_deleted ? 'deleted café' : 'unknown café')
     return (
-      s.cafe_id?.name?.toLowerCase().includes(q) ||
+      cafeLabel.toLowerCase().includes(q) ||
       s.plan_name?.toLowerCase().includes(q) ||
-      s._id?.toLowerCase().includes(q)
+      s._id?.toLowerCase().includes(q) ||
+      s.raw_cafe_id?.toLowerCase().includes(q)
     )
   })
 
@@ -174,7 +177,7 @@ export default function SubscriptionManagement() {
           </div>
           <div>
             <span className="text-3xl font-black font-heading text-[var(--text-primary)]">
-              ₹{basicPrice}
+              ₹{starterPrice}
             </span>
             <span className="text-xs text-[var(--text-tertiary)] ml-1">/month</span>
           </div>
@@ -192,7 +195,7 @@ export default function SubscriptionManagement() {
           </div>
           <div>
             <span className="text-3xl font-black font-heading text-indigo-400">
-              ₹{starterPrice}
+              ₹{proPrice}
             </span>
             <span className="text-xs text-[var(--text-tertiary)] ml-1">/month</span>
           </div>
@@ -210,7 +213,7 @@ export default function SubscriptionManagement() {
           </div>
           <div>
             <span className="text-3xl font-black font-heading text-amber-400">
-              ₹{proPrice}
+              ₹{proPlusPrice}
             </span>
             <span className="text-xs text-[var(--text-tertiary)] ml-1">/month</span>
           </div>
@@ -352,11 +355,19 @@ export default function SubscriptionManagement() {
                   filteredSubscriptions.map(sub => {
                     const statusClass = STATUS_COLORS[sub.status] || STATUS_COLORS.pending
                     const isPro = sub.plan_name === 'pro_plus'
+                    const targetCafeId = sub.cafe_id?._id || sub.raw_cafe_id
+                    const displayCafeName = sub.cafe_id?.name || (sub.cafe_deleted ? 'Deleted Café' : 'Unknown Café')
+                    const auditTitle = sub.cafe_id?.name || `${displayCafeName} (${String(targetCafeId || sub._id).slice(-6)})`
                     return (
                       <tr key={sub._id} className="hover:bg-[var(--bg-card-hover)] transition-colors">
                         <td className="py-4 px-5">
-                          <div className="font-bold text-sm text-[var(--text-primary)]">
-                            {sub.cafe_id?.name || 'Unknown Café'}
+                          <div className="flex items-center gap-2 font-bold text-sm text-[var(--text-primary)]">
+                            <span>{displayCafeName}</span>
+                            {sub.cafe_deleted && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-slate-500/15 text-slate-400 border border-slate-500/25">
+                                Deleted
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] text-[var(--text-tertiary)] font-mono">
                             ID: {sub._id?.slice(-8)}
@@ -364,9 +375,8 @@ export default function SubscriptionManagement() {
                         </td>
 
                         <td className="py-4 px-5">
-                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase border ${
-                            isPro ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'
-                          }`}>
+                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase border ${isPro ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'
+                            }`}>
                             {isPro ? <Crown className="w-3.5 h-3.5" /> : <Zap className="w-3.5 h-3.5" />}
                             <span>{sub.plan_name}</span>
                           </span>
@@ -392,7 +402,7 @@ export default function SubscriptionManagement() {
 
                         <td className="py-4 px-5 text-right">
                           <button
-                            onClick={() => fetchHistory(sub.cafe_id?._id, sub.cafe_id?.name)}
+                            onClick={() => fetchHistory(targetCafeId, auditTitle)}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-input)] hover:bg-[var(--bg-card-hover)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
                           >
                             <History className="w-3.5 h-3.5" />

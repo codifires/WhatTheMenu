@@ -11,10 +11,20 @@ const crypto = require('crypto');
 // In-memory staff alert throttle store (orderNumber -> timestamp)
 const staffAlertTimestamps = new Map();
 
+const isCafeAcceptingCustomers = (cafe) => {
+  if (!cafe || cafe.is_active === false || cafe.subscription_status !== 'active') {
+    return false;
+  }
+  if (cafe.subscription?.end_date && new Date(cafe.subscription.end_date) <= new Date()) {
+    return false;
+  }
+  return true;
+};
+
 const resolveCafeIdHelper = async (identifier) => {
-  if (mongoose.isValidObjectId(identifier)) return identifier;
-  const cafe = await Cafe.findOne({ slug: identifier }).select('_id').lean();
-  return cafe ? cafe._id : null;
+  const query = mongoose.isValidObjectId(identifier) ? { _id: identifier } : { slug: identifier };
+  const cafe = await Cafe.findOne(query).select('_id is_active subscription_status subscription').lean();
+  return cafe;
 };
 
 // @desc    Get café info and full menu (Optimized with parallel queries + lean)
@@ -26,14 +36,14 @@ const getCafeMenu = async (req, res, next) => {
       ? { _id: identifier } 
       : { slug: identifier };
     const cafe = await Cafe.findOne(query)
-      .select('name logo address phone tax_percentage subscription_status razorpay_key_id theme_settings upi_id tagline opening_hours is_open banner_image')
+      .select('name logo address phone tax_percentage billing_settings subscription_status subscription is_active razorpay_key_id theme_settings upi_id tagline opening_hours is_open banner_image')
       .lean();
 
     if (!cafe) {
       return res.status(404).json({ success: false, message: 'Café not found' });
     }
 
-    if (cafe.subscription_status !== 'active') {
+    if (!isCafeAcceptingCustomers(cafe)) {
       return res.status(403).json({
         success: false,
         message: 'This café menu is currently unavailable'
@@ -103,14 +113,17 @@ const searchMenu = async (req, res, next) => {
       return res.json({ success: true, data: [] });
     }
 
-    const resolvedCafeId = await resolveCafeIdHelper(req.params.cafeId);
-    if (!resolvedCafeId) {
+    const resolvedCafe = await resolveCafeIdHelper(req.params.cafeId);
+    if (!resolvedCafe) {
       return res.status(404).json({ success: false, message: 'Cafe not found' });
+    }
+    if (!isCafeAcceptingCustomers(resolvedCafe)) {
+      return res.status(403).json({ success: false, message: 'This café menu is currently unavailable' });
     }
 
     const safeQ = q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const items = await MenuItem.find({
-      cafe_id: resolvedCafeId,
+      cafe_id: resolvedCafe._id,
       $or: [{ name: { $regex: safeQ, $options: 'i' } }, { description: { $regex: safeQ, $options: 'i' } }]
     }).populate('category_id', 'name').lean();
 
@@ -135,12 +148,28 @@ const placeOrder = async (req, res, next) => {
       notes
     } = req.body;
 
-    // Validate café existence, active status, and active subscription
-    const cafe = await Cafe.findById(cafe_id).select('subscription_status is_active tax_percentage upi_id name').lean();
-    if (!cafe || cafe.subscription_status !== 'active' || cafe.is_active === false) {
+    // Validate café existence, active status, open state, and active subscription
+    const cafe = await Cafe.findById(cafe_id)
+      .select('subscription_status subscription is_active is_open tax_percentage upi_id name email')
+      .lean();
+    if (!cafe || !isCafeAcceptingCustomers(cafe)) {
       return res.status(400).json({
         success: false,
         message: 'Cannot place order - café is unavailable'
+      });
+    }
+
+    if (cafe.email === 'cafe@demo.com') {
+      return res.status(403).json({
+        success: false,
+        message: 'Demo Café does not accept real customer orders.'
+      });
+    }
+
+    if (cafe.is_open === false) {
+      return res.status(403).json({
+        success: false,
+        message: 'This restaurant is currently closed and not accepting orders.'
       });
     }
 
@@ -269,7 +298,8 @@ const trackOrder = async (req, res, next) => {
         payment_method: order.payment_method,
         payment_status: order.payment_status,
         order_status: order.order_status,
-        created_at: order.created_at
+        created_at: order.created_at,
+        updated_at: order.updated_at
       }
     });
   } catch (error) {
@@ -287,6 +317,16 @@ const submitFeedback = async (req, res, next) => {
     const order = await Order.findOne({ order_number: cleanOrderNumber }).lean();
     if (!order) {
       return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    if (
+      order.order_status === 'cancelled' ||
+      (order.order_status !== 'completed' && !['received', 'completed'].includes(order.payment_status))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Feedback can only be submitted for paid or completed orders'
+      });
     }
 
     const existingFeedback = await Feedback.findOne({ order_id: order._id }).lean();
@@ -326,6 +366,21 @@ const triggerStaffAlert = async (req, res, next) => {
     const order = await Order.findOne({ order_number: cleanOrderNum }).lean();
     if (!order) {
       return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    if (order.order_status === 'completed' || order.order_status === 'cancelled') {
+      return res.status(400).json({
+        success: false,
+        message: 'Staff assistance alerts are unavailable for completed or cancelled orders'
+      });
+    }
+
+    const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+    if (order.created_at && (Date.now() - new Date(order.created_at).getTime()) > SIX_HOURS_MS) {
+      return res.status(400).json({
+        success: false,
+        message: 'Staff alerts have expired for this order. Please speak directly with the counter staff.'
+      });
     }
 
     // Rate-limit staff alerts: at most 1 alert every 30 seconds per order

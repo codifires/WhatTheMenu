@@ -38,7 +38,14 @@ const CustomerFeedback = () => {
   const [aiLoading, setAiLoading] = useState(false)
   const [aiGenerated, setAiGenerated] = useState(false)
 
-  const myOrders = JSON.parse(localStorage.getItem('myOrders') || '[]').filter(o => o.cafeId === cafeId)
+  let myOrders = []
+  try {
+    myOrders = JSON.parse(localStorage.getItem('myOrders') || '[]').filter(
+      o => o.cafeId === cafeId || o.cafeSlug === cafeId
+    )
+  } catch {
+    myOrders = []
+  }
 
   const handleStarClick = (star) => {
     setRating(star)
@@ -62,7 +69,7 @@ const CustomerFeedback = () => {
           setAiGenerated(true)
         }
       } else {
-        toast.info("Select stars to write a review, or write a review to auto-rate.")
+        toast("Select stars to write a review, or write a review to auto-rate.", { icon: '✨' })
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "AI Assist failed")

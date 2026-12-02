@@ -30,7 +30,7 @@ const subscriptionSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['active', 'expired', 'suspended'],
+    enum: ['active', 'expired', 'suspended', 'cancelled'],
     default: 'active'
   },
   razorpay_subscription_id: {

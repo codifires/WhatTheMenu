@@ -4,13 +4,17 @@ import toast from 'react-hot-toast'
 import { 
   Store, Search, Plus, Edit2, Trash2, Power, 
   ExternalLink, CheckCircle2, AlertTriangle, X, 
-  RefreshCw, Mail, Phone, MapPin, Shield
+  RefreshCw, Mail, Phone, MapPin, Shield,
+  ChevronLeft, ChevronRight
 } from 'lucide-react'
 
 export default function CafeManagement() {
   const [cafes, setCafes] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [totalPages, setTotalPages] = useState(1)
+  const [totalCafes, setTotalCafes] = useState(0)
   const [showModal, setShowModal] = useState(false)
   const [editingCafe, setEditingCafe] = useState(null)
   const [submitting, setSubmitting] = useState(false)
@@ -19,14 +23,17 @@ export default function CafeManagement() {
   })
 
   useEffect(() => { 
-    fetchCafes() 
-  }, [search])
+    fetchCafes(page) 
+  }, [search, page])
 
-  const fetchCafes = async () => {
+  const fetchCafes = async (targetPage = page) => {
     try {
       setLoading(true)
-      const res = await adminAPI.getCafes({ search })
-      setCafes(res.data?.data || [])
+      const res = await adminAPI.getCafes({ search, page: targetPage, limit: 50 })
+      const data = res.data?.data || []
+      setCafes(data)
+      setTotalPages(res.data?.pagination?.pages || 1)
+      setTotalCafes(res.data?.pagination?.total ?? data.length)
     } catch {
       toast.error('Failed to load café directory')
     } finally {
@@ -39,7 +46,9 @@ export default function CafeManagement() {
     setSubmitting(true)
     try {
       const fd = new FormData()
-      Object.entries(form).forEach(([k, v]) => { if (v) fd.append(k, v) })
+      Object.entries(form).forEach(([k, v]) => {
+        if (k !== 'password' && v) fd.append(k, v)
+      })
       if (editingCafe) {
         await adminAPI.updateCafe(editingCafe._id, fd)
         toast.success('Café details updated successfully!')
@@ -62,7 +71,11 @@ export default function CafeManagement() {
     try { 
       await adminAPI.deleteCafe(id)
       toast.success('Café deleted from platform')
-      fetchCafes() 
+      if (cafes.length === 1 && page > 1) {
+        setPage(p => p - 1)
+      } else {
+        fetchCafes(page)
+      }
     } catch { 
       toast.error('Failed to delete café') 
     }
@@ -135,17 +148,17 @@ export default function CafeManagement() {
             type="text"
             placeholder="Search cafés by name, email, or slug..."
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={e => { setSearch(e.target.value); setPage(1) }}
             className="w-full pl-10 pr-4 py-2 bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl text-xs text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:outline-none focus:border-indigo-500"
           />
         </div>
 
         <div className="flex items-center gap-3">
           <div className="text-xs font-semibold text-[var(--text-secondary)] px-3 py-1.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-medium)]">
-            Total: <span className="text-[var(--text-primary)] font-bold">{cafes.length}</span> Cafés
+            Total: <span className="text-[var(--text-primary)] font-bold">{totalCafes}</span> Cafés
           </div>
           <button
-            onClick={fetchCafes}
+            onClick={() => fetchCafes(page)}
             disabled={loading}
             className="p-2 rounded-xl bg-[var(--bg-input)] hover:bg-[var(--bg-card-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-medium)]"
             title="Refresh"
@@ -292,6 +305,31 @@ export default function CafeManagement() {
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Bar */}
+        {!loading && totalPages > 1 && (
+          <div className="p-4 border-t border-[var(--border-medium)] flex items-center justify-between text-xs text-[var(--text-secondary)]">
+            <span>Page {page} of {totalPages} ({totalCafes} cafés)</span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setPage(p => Math.max(1, p - 1))}
+                disabled={page === 1}
+                className="px-3 py-1.5 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-input)] hover:bg-[var(--bg-card-hover)] disabled:opacity-40 transition-colors flex items-center gap-1"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>Previous</span>
+              </button>
+              <button
+                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                disabled={page === totalPages}
+                className="px-3 py-1.5 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-input)] hover:bg-[var(--bg-card-hover)] disabled:opacity-40 transition-colors flex items-center gap-1"
+              >
+                <span>Next</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ── Add / Edit Modal ── */}
@@ -350,19 +388,11 @@ export default function CafeManagement() {
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] mb-1.5">
-                  {editingCafe ? 'New Password (leave blank to keep current)' : 'Password *'}
-                </label>
-                <input
-                  type="password"
-                  required={!editingCafe}
-                  value={form.password}
-                  onChange={e => setForm({ ...form, password: e.target.value })}
-                  placeholder="Min. 6 characters"
-                  className="w-full px-4 py-2.5 bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl text-sm text-[var(--text-primary)] focus:outline-none focus:border-indigo-500"
-                />
-              </div>
+              <p className="text-xs text-[var(--text-secondary)] bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl px-3.5 py-2.5">
+                {editingCafe
+                  ? 'Security note: Owners reset passwords via Forgot Password or Set Password email.'
+                  : 'An onboarding email with a temporary password and password-setup link will be sent automatically.'}
+              </p>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>

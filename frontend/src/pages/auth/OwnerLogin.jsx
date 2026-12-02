@@ -13,7 +13,7 @@ const OwnerLogin = () => {
   const [showPass, setShowPass] = useState(false)
   const [loading, setLoading] = useState(false)
 
-  const { login } = useAuth()
+  const { login, logout } = useAuth()
   const navigate = useNavigate()
 
   const handleSubmit = async (e) => {
@@ -31,8 +31,8 @@ const OwnerLogin = () => {
       }
       if (user.role !== 'owner') {
         toast.error('Access denied. This portal is for Café Owners only.')
-        localStorage.removeItem('token')
-        localStorage.removeItem('user')
+        await authAPI.logout().catch(() => {})
+        logout()
         return
       }
       toast.success(`Welcome back, ${user.name}!`)

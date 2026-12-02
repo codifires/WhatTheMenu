@@ -84,6 +84,12 @@ const cafeSchema = new mongoose.Schema({
     default: '',
     select: false
   },
+  upi_id: {
+    type: String,
+    default: '',
+    trim: true,
+    maxlength: 100
+  },
   razorpay_customer_id: {
     type: String,
     default: ''
@@ -111,6 +117,7 @@ const cafeSchema = new mongoose.Schema({
     },
     unlocked_themes: {
       type: [String],
+      enum: ['classic', 'midnight', 'blackgold', 'forest', 'rose'],
       default: ['classic']
     }
   },
@@ -149,14 +156,33 @@ const cafeSchema = new mongoose.Schema({
   },
   login_otp_last_sent: { type: Date, select: false },
   pending_logout_sessions: { type: [String], select: false },
-  active_sessions: [{
-    token: { type: String, maxlength: 500 },
-    device_info: { type: String, maxlength: 200, default: '' },
-    last_active: { type: Date, default: Date.now }
-  }]
+  active_sessions: {
+    type: [{
+      token: { type: String, maxlength: 500 },
+      device_info: { type: String, maxlength: 200, default: '' },
+      last_active: { type: Date, default: Date.now }
+    }],
+    select: false
+  }
 }, {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
-  collection: 'cafes'
+  collection: 'cafes',
+  toJSON: {
+    transform(doc, ret) {
+      delete ret.password;
+      delete ret.resetPasswordToken;
+      delete ret.resetPasswordExpire;
+      delete ret.razorpay_key_secret;
+      delete ret.razorpay_webhook_secret;
+      delete ret.active_sessions;
+      delete ret.login_otp;
+      delete ret.login_otp_expire;
+      delete ret.login_otp_attempts;
+      delete ret.login_otp_last_sent;
+      delete ret.pending_logout_sessions;
+      return ret;
+    }
+  }
 });
 
 // Compound indexes for tenant-scoped query performance
@@ -176,7 +202,7 @@ cafeSchema.index(
 
 // Generate slug, hash password, and prune unbounded active_sessions
 cafeSchema.pre('save', async function (next) {
-  if (this.isModified('name')) {
+  if (this.isModified('name') && !this.isModified('slug')) {
     this.slug = this.name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')

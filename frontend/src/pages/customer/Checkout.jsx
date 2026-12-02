@@ -54,7 +54,7 @@ const Checkout = () => {
   const { cafeId } = useParams()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
-  const { items, totalAmount, clearCart } = useCart()
+  const { items, cafeId: cartCafeId, totalAmount, clearCart } = useCart()
 
   // Dining form fields pre-populated from table detection and saved notes
   const [form, setForm] = useState({
@@ -67,6 +67,7 @@ const Checkout = () => {
 
   const [loading, setLoading] = useState(false)
   const [cafe, setCafe] = useState(null)
+  const [cafeUnavailable, setCafeUnavailable] = useState(false)
   const [selectedMethod, setSelectedMethod] = useState('online') // 'online' | 'cash'
 
   useEffect(() => {
@@ -75,17 +76,26 @@ const Checkout = () => {
       return
     }
 
+    if (cartCafeId && cartCafeId !== cafeId) {
+      toast.error('Your cart belongs to a different restaurant. Please review your cart.')
+      navigate(`/${cafeId}/menu/cart`)
+      return
+    }
+
     customerAPI.getCafeMenu(cafeId)
       .then(res => {
         const c = res.data.data.cafe
         setCafe(c)
-        // If razorpay is not configured, default to 'cash'
         if (!c.razorpay_key_id) {
           setSelectedMethod('cash')
         }
       })
-      .catch(() => {})
-  }, [cafeId, items.length, navigate])
+      .catch(err => {
+        if (err.response?.status === 403 || err.response?.status === 404) {
+          setCafeUnavailable(true)
+        }
+      })
+  }, [cafeId, cartCafeId, items.length, navigate])
 
   const taxPercentage = cafe?.tax_percentage || 0
   const taxAmount = (totalAmount * taxPercentage) / 100
@@ -100,15 +110,18 @@ const Checkout = () => {
     return err.response?.data?.message || err.message || fallback
   }
 
-  // Save successful order into customer's local order history
-  const recordOrderLocally = (orderNumber, tokenNumber) => {
+  // Save successful/pending order into customer's local order history
+  const recordOrderLocally = (orderNumber, tokenNumber, status = 'new') => {
     try {
       const saved = JSON.parse(localStorage.getItem('myOrders') || '[]')
+      const resolvedCafeId = cafe?.id || cafeId
       const updated = [
         {
           orderNumber,
           tokenNumber: tokenNumber || '',
-          cafeId,
+          cafeId: resolvedCafeId,
+          cafeSlug: cafeId,
+          status,
           createdAt: new Date().toISOString()
         },
         ...saved.filter(o => o.orderNumber !== orderNumber)
@@ -122,6 +135,14 @@ const Checkout = () => {
 
   // Handle Order Placement (Razorpay Online OR Pay at Counter)
   const handleProceed = async () => {
+    if (cafeUnavailable) {
+      toast.error('This restaurant is currently unavailable.')
+      return
+    }
+    if (cafe?.is_open === false) {
+      toast.error('This restaurant is currently closed and not accepting orders.')
+      return
+    }
     if (cafe?.email === 'cafe@demo.com') {
       toast.error('⚠️ Demo Template: Real orders and payments are disabled in demo mode.', {
         style: { background: '#1c1917', color: '#ffffff', fontWeight: 'bold' }
@@ -169,9 +190,9 @@ const Checkout = () => {
     }
     setFieldErrors({})
 
-    // Common payload for order
+    // Common payload for order (always send resolved Mongo ObjectId cafe.id so custom slugs work!)
     const payload = {
-      cafe_id: cafeId,
+      cafe_id: cafe?.id || cafeId,
       customer_name: rawName || 'Guest',
       customer_phone: rawPhone,
       table_number: rawTable,
@@ -192,6 +213,8 @@ const Checkout = () => {
         
         if (res.data?.success) {
           const { order_id, razorpay_key_id, amount, cafe_name, order_number } = res.data.data
+          // Record pending order before opening Razorpay in case UPI app redirect closes tab
+          recordOrderLocally(order_number, '', 'payment_pending')
           
           const options = {
             key: razorpay_key_id,
@@ -597,29 +620,33 @@ const Checkout = () => {
           {/* Action Button */}
           <button
             onClick={handleProceed}
-            disabled={loading}
+            disabled={loading || cafeUnavailable || cafe?.is_open === false}
             style={{
               flex: 1, 
               height: 50, 
               borderRadius: 16, 
               border: 'none',
-              background: 'var(--accent-gradient)',
+              background: (cafeUnavailable || cafe?.is_open === false) ? '#64748b' : 'var(--accent-gradient)',
               color: '#ffffff', 
               fontSize: 15, 
               fontWeight: 800, 
-              cursor: loading ? 'not-allowed' : 'pointer',
+              cursor: (loading || cafeUnavailable || cafe?.is_open === false) ? 'not-allowed' : 'pointer',
               display: 'flex', 
               alignItems: 'center', 
               justifyContent: 'center', 
               gap: 8,
               boxShadow: '0 6px 18px rgba(0, 0, 0, 0.16), var(--accent-shadow)',
               transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)', 
-              opacity: loading ? 0.75 : 1
+              opacity: (loading || cafeUnavailable || cafe?.is_open === false) ? 0.65 : 1
             }}
-            onMouseEnter={e => { if (!loading) e.currentTarget.style.transform='translateY(-1px)' }}
+            onMouseEnter={e => { if (!loading && !cafeUnavailable && cafe?.is_open !== false) e.currentTarget.style.transform='translateY(-1px)' }}
             onMouseLeave={e => { e.currentTarget.style.transform='translateY(0)' }}
           >
-            {loading ? (
+            {cafeUnavailable ? (
+              <span>Café Unavailable</span>
+            ) : cafe?.is_open === false ? (
+              <span>Restaurant Closed</span>
+            ) : loading ? (
               <>
                 <svg style={{ animation: 'spin 1s linear infinite' }} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
                   <path d="M21 12a9 9 0 11-6.219-8.56"/>

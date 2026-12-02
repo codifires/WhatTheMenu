@@ -49,8 +49,8 @@ const OwnerRegister = () => {
   const [loading, setLoading] = useState(false)
   const [step, setStep] = useState(1)
   const [trialDays, setTrialDays] = useState(14)
-  const [starterPrice, setStarterPrice] = useState(299)
-  const [proPrice, setProPrice] = useState(499)
+  const [proPrice, setProPrice] = useState(299)
+  const [proPlusPrice, setProPlusPrice] = useState(499)
   const navigate = useNavigate()
   const { login } = useAuth()
 
@@ -62,8 +62,8 @@ const OwnerRegister = () => {
       .then(res => {
         const d = res.data?.data || {}
         if (d.trial_days) setTrialDays(d.trial_days)
-        if (d.starter_price) setStarterPrice(d.starter_price)
         if (d.pro_price) setProPrice(d.pro_price)
+        if (d.pro_plus_price) setProPlusPrice(d.pro_plus_price)
       })
       .catch(() => {})
   }, [])
@@ -74,8 +74,8 @@ const OwnerRegister = () => {
       name: 'Free Trial',
       priceLabel: `${trialDays} Days Free`,
       period: '',
-      description: 'Full Pro features, no credit card required',
-      features: ['Full Pro Features Access', 'Live Order KDS & Sound Alerts', 'Custom QR Code Standees', 'Up to 50 Menu Items', 'Community & Email Support'],
+      description: 'Start risk-free, upgrade anytime in dashboard',
+      features: ['Full Menu & QR Standees', 'Live Order KDS & Sound Alerts', 'Up to 25 Menu Items', 'Community & Email Support'],
       color: '#10b981',
       badge: 'RECOMMENDED',
       icon: Gift,
@@ -84,11 +84,11 @@ const OwnerRegister = () => {
     },
     {
       id: 'pro',
-      name: 'Starter Plan',
-      priceLabel: `₹${starterPrice}`,
+      name: 'Pro Standard',
+      priceLabel: `₹${proPrice}`,
       period: '/month',
-      description: 'Essential toolkit for growing cafés',
-      features: ['Digital QR Menu & Tables', 'Real-time Order Management', 'Basic Sales & Item Analytics', 'Standard Email Support'],
+      description: 'Essential toolkit for growing cafés (starts with free trial)',
+      features: ['Digital QR Menu & Tables', 'Up to 100 Menu Items', 'Sales & Item Analytics', 'Standard Email Support'],
       color: '#6366f1',
       icon: Zap,
       iconClass: 'bg-indigo-500/15 text-indigo-400 border-indigo-500/30',
@@ -96,11 +96,11 @@ const OwnerRegister = () => {
     },
     {
       id: 'pro_plus',
-      name: 'Pro Plus Plan',
-      priceLabel: `₹${proPrice}`,
+      name: 'Pro Plus Ultra',
+      priceLabel: `₹${proPlusPrice}`,
       period: '/month',
-      description: 'Advanced operations & high-volume dining',
-      features: ['Everything in Starter Plan', 'Unlimited Menu Items & Tables', 'Advanced Multi-Metric Analytics', 'Custom Domain & Full Branding', 'Priority 24/7 Phone Support'],
+      description: 'Advanced operations & high-volume dining (starts with free trial)',
+      features: ['Everything in Pro Plan', 'Unlimited Menu Items & Tables', 'Advanced Multi-Metric Analytics', 'Custom Domain & Full Branding', 'Priority 24/7 Phone Support'],
       color: '#f59e0b',
       badge: 'POPULAR',
       icon: Crown,

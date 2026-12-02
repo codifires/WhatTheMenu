@@ -25,7 +25,12 @@ export const CartProvider = ({ children }) => {
         return []
       }
     }
-    return saved ? JSON.parse(saved) : []
+    try {
+      return saved ? JSON.parse(saved) : []
+    } catch {
+      localStorage.removeItem('cart')
+      return []
+    }
   })
   const [cafeId, setCafeId] = useState(() => {
     return localStorage.getItem('cartCafeId') || null
@@ -73,13 +78,13 @@ export const CartProvider = ({ children }) => {
   }, [cafeId])
 
   const addItem = (item, cafe_id) => {
-    // If switching cafés, clear cart
-    if (cafeId && cafeId !== cafe_id) {
-      setItems([])
-    }
+    const isDifferentCafe = cafeId && cafeId !== cafe_id
     setCafeId(cafe_id)
 
     setItems(prev => {
+      if (isDifferentCafe) {
+        return [{ ...item, quantity: 1 }]
+      }
       const existing = prev.find(i => i._id === item._id)
       if (existing) {
         return prev.map(i =>
@@ -121,6 +126,7 @@ export const CartProvider = ({ children }) => {
     setCafeId(null)
     localStorage.removeItem('cart')
     localStorage.removeItem('cartCafeId')
+    localStorage.removeItem('cart_last_active')
   }
 
   const totalItems = items.reduce((sum, i) => sum + i.quantity, 0)
@@ -133,6 +139,7 @@ export const CartProvider = ({ children }) => {
       addItem,
       removeItem,
       updateQuantity,
+      syncCartPrices,
       clearCart,
       totalItems,
       totalAmount,

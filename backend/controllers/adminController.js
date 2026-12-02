@@ -17,16 +17,26 @@ const { withTransaction } = require('../utils/transaction');
 const sendEmail = require('../utils/sendEmail');
 const { welcomeTemplate, emailChangeOldTemplate, emailChangeNewTemplate } = require('../utils/emailTemplates');
 const logger = require('../utils/logger');
+const { DEFAULT_TIMEZONE, getStartOfBusinessDay, getEndOfBusinessDay } = require('../utils/dateTime');
 
 const getCleanFrontendUrl = (req) => {
-  if (process.env.FRONTEND_URL && process.env.FRONTEND_URL !== '*' && !process.env.FRONTEND_URL.includes('*')) {
-    return process.env.FRONTEND_URL.replace(/\/$/, '');
+  const configured = process.env.FRONTEND_URL || process.env.ALLOWED_ORIGINS || '';
+  const firstValid = configured
+    .split(',')
+    .map(s => s.trim().replace(/\/$/, ''))
+    .find(s => s && !s.includes('*') && /^https?:\/\//i.test(s));
+  if (firstValid) return firstValid;
+
+  if (process.env.NODE_ENV !== 'production') {
+    const host = req.get('host') || 'localhost:5000';
+    const protocol = req.protocol || 'http';
+    const feHost = host.includes('5000') ? host.replace('5000', '5173') : host;
+    return `${protocol}://${feHost}`;
   }
-  const host = req.get('host') || 'localhost:5000';
-  const protocol = req.protocol || 'http';
-  const feHost = host.includes('5000') ? host.replace('5000', '5173') : host;
-  return `${protocol}://${feHost}`;
+  return 'https://whatthemenu.com';
 };
+
+const escapeRegex = (str) => String(str ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // @desc    Get admin dashboard stats
 // @route   GET /api/admin/dashboard
@@ -160,7 +170,7 @@ const createCafe = async (req, res, next) => {
     } else {
       const selectedPlan = plan_name === 'pro_plus' ? 'pro_plus' : 'pro';
       const settings = await Settings.getSettings();
-      const planPrice = selectedPlan === 'pro_plus' ? (settings.pro_price || 499) : (settings.starter_price || 299);
+      const planPrice = selectedPlan === 'pro_plus' ? (settings.pro_plus_price || 499) : (settings.pro_price || 299);
       subscriptionData = {
         cafe_id: cafe._id,
         plan_name: selectedPlan,
@@ -177,14 +187,23 @@ const createCafe = async (req, res, next) => {
     const resetToken = crypto.randomBytes(32).toString('hex');
     cafe.resetPasswordToken = crypto.createHash('sha256').update(resetToken).digest('hex');
     cafe.resetPasswordExpire = Date.now() + 24 * 60 * 60 * 1000; // 24 hours
+    cafe.subscription_status = 'active';
+    cafe.subscription = {
+      plan_name: subscriptionData.plan_name,
+      start_date: subscriptionData.start_date,
+      end_date: subscriptionData.end_date,
+      status: 'active'
+    };
     await cafe.save();
 
     // Create reset url
     const resetUrl = `${getCleanFrontendUrl(req)}/set-password/${resetToken}`;
 
     const message = `Welcome to QR Menu SaaS!\n\nYour café account has been officially created.\nYour temporary password is: ${tempPassword}\n\nPlease set your new password using this link: ${resetUrl}`;
-    
+
     const html = welcomeTemplate(resetUrl, cafe.name, tempPassword);
+
+    const safeCafeData = cafe.toJSON();
 
     try {
       await sendEmail({
@@ -198,18 +217,17 @@ const createCafe = async (req, res, next) => {
       cafe.resetPasswordToken = undefined;
       cafe.resetPasswordExpire = undefined;
       await cafe.save();
-      // We don't fail the creation, but we warn the admin
       return res.status(201).json({
         success: true,
-        message: 'Café created successfully, but email could not be sent. Check terminal for token.',
-        data: cafe,
-        resetToken // Sending in response just in case admin needs it during dev
+        message: 'Café created successfully, but email could not be sent.',
+        data: safeCafeData,
+        ...(process.env.NODE_ENV !== 'production' && { resetToken })
       });
     }
 
     res.status(201).json({
       success: true,
-      data: cafe,
+      data: safeCafeData,
       message: 'Café created and welcome email sent!'
     });
   } catch (error) {
@@ -223,10 +241,16 @@ const getCafes = async (req, res, next) => {
   try {
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const limit = Math.min(Math.max(1, parseInt(req.query.limit) || 10), 100);
-    const search = req.query.search || '';
+    const search = (req.query.search || '').trim();
 
     const query = search
-      ? { name: { $regex: search, $options: 'i' } }
+      ? {
+        $or: [
+          { name: { $regex: escapeRegex(search), $options: 'i' } },
+          { email: { $regex: escapeRegex(search), $options: 'i' } },
+          { slug: { $regex: escapeRegex(search), $options: 'i' } }
+        ]
+      }
       : {};
 
     const total = await Cafe.countDocuments(query);
@@ -234,7 +258,7 @@ const getCafes = async (req, res, next) => {
       .sort({ created_at: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
-      .select('-password -razorpay_key_secret -razorpay_webhook_secret');
+      .select('-password -razorpay_key_secret -razorpay_webhook_secret -active_sessions');
 
     // Get subscription info for each cafe
     const cafesWithSubs = await Promise.all(
@@ -267,7 +291,7 @@ const getCafes = async (req, res, next) => {
 // @route   GET /api/admin/cafes/:id
 const getCafe = async (req, res, next) => {
   try {
-    const cafe = await Cafe.findById(req.params.id).select('-password');
+    const cafe = await Cafe.findById(req.params.id).select('-password -razorpay_key_secret -razorpay_webhook_secret -active_sessions');
     if (!cafe) {
       return res.status(404).json({ success: false, message: 'Café not found' });
     }
@@ -296,7 +320,7 @@ const getCafe = async (req, res, next) => {
 // @route   PUT /api/admin/cafes/:id
 const updateCafe = async (req, res, next) => {
   try {
-    const { name, phone, address, email, plan_name } = req.body;
+    const { name, phone, address, email, plan_name, is_active, subscription_status } = req.body;
     const updateData = {};
     let oldEmail = null;
     let newEmail = null;
@@ -310,22 +334,26 @@ const updateCafe = async (req, res, next) => {
     if (name) updateData.name = name;
     if (phone) updateData.phone = phone;
     if (address) updateData.address = address;
-    
+    if (typeof is_active === 'boolean') {
+      updateData.is_active = is_active;
+      if (!is_active) updateData.active_sessions = [];
+    }
+    if (subscription_status) {
+      updateData.subscription_status = subscription_status;
+      updateData['subscription.status'] = subscription_status;
+      if (subscription_status !== 'active') updateData.active_sessions = [];
+    }
+
     if (plan_name) {
-      if (existingCafe.subscription) {
-        updateData['subscription.plan_name'] = plan_name;
-      }
-      
-      // Admin update ALSO needs to update the separate Subscription model,
-      // because getCafes populates from Subscription model
-      const Subscription = require('../models/Subscription');
+      updateData['subscription.plan_name'] = plan_name;
+
       const latestSub = await Subscription.findOne({ cafe_id: req.params.id }).sort({ created_at: -1 });
       if (latestSub) {
         latestSub.plan_name = plan_name;
         await latestSub.save();
       }
     }
-    
+
     // Check if email is changing
     if (email && email !== existingCafe.email) {
       updateData.email = email;
@@ -339,7 +367,7 @@ const updateCafe = async (req, res, next) => {
       req.params.id,
       updateData,
       { new: true, runValidators: true }
-    ).select('-password');
+    ).select('-password -razorpay_key_secret -razorpay_webhook_secret -active_sessions');
 
     // Send email change notifications if the email was changed
     if (oldEmail && newEmail) {
@@ -431,14 +459,20 @@ const activateCafe = async (req, res, next) => {
       req.params.id,
       {
         subscription_status: 'active',
+        'subscription.status': 'active',
         is_active: true
       },
       { new: true }
-    ).select('-password');
+    ).select('-password -razorpay_key_secret -razorpay_webhook_secret -active_sessions');
 
     if (!cafe) {
       return res.status(404).json({ success: false, message: 'Café not found' });
     }
+
+    await Subscription.updateMany(
+      { cafe_id: cafe._id, status: { $in: ['suspended', 'expired'] } },
+      { status: 'active' }
+    );
 
     logger.security('SECURITY_PRIVILEGED_ACTION', {
       action: 'ACTIVATE_CAFE',
@@ -496,9 +530,25 @@ const deleteCafe = async (req, res, next) => {
 // @route   GET /api/admin/subscriptions
 const getSubscriptions = async (req, res, next) => {
   try {
-    const subscriptions = await Subscription.find()
-      .populate('cafe_id', 'name email')
-      .sort({ created_at: -1 });
+    const rawSubs = await Subscription.find()
+      .sort({ created_at: -1 })
+      .lean();
+
+    const cafeIds = [...new Set(rawSubs.map(s => s.cafe_id).filter(Boolean).map(String))];
+    const cafes = cafeIds.length > 0
+      ? await Cafe.find({ _id: { $in: cafeIds } }).select('name email').lean()
+      : [];
+    const cafeMap = new Map(cafes.map(c => [String(c._id), c]));
+
+    const subscriptions = rawSubs.map(sub => {
+      const cafeDoc = sub.cafe_id ? (cafeMap.get(String(sub.cafe_id)) || null) : null;
+      return {
+        ...sub,
+        raw_cafe_id: sub.cafe_id ? String(sub.cafe_id) : null,
+        cafe_deleted: Boolean(sub.cafe_id && !cafeDoc),
+        cafe_id: cafeDoc
+      };
+    });
 
     res.json({ success: true, data: subscriptions });
   } catch (error) {
@@ -514,8 +564,13 @@ const updateSubscription = async (req, res, next) => {
     const updateData = {};
 
     if (plan_name) {
+      const settings = await Settings.getSettings();
       updateData.plan_name = plan_name;
-      updateData.price = plan_name === 'pro_plus' ? 499 : 299;
+      updateData.price = plan_name === 'pro_plus'
+        ? (settings.pro_plus_price || 499)
+        : plan_name === 'pro'
+          ? (settings.pro_price || 299)
+          : (settings.starter_price || 199);
     }
     if (status) updateData.status = status;
     if (end_date) updateData.end_date = end_date;
@@ -530,19 +585,29 @@ const updateSubscription = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Subscription not found' });
     }
 
-    // Update cafe subscription status
+    const cafeUpdate = {};
+    if (plan_name) cafeUpdate['subscription.plan_name'] = plan_name;
+    if (end_date) cafeUpdate['subscription.end_date'] = end_date;
     if (status) {
-      await Cafe.findByIdAndUpdate(subscription.cafe_id._id, {
-        subscription_status: status,
-        is_active: status === 'active'
-      });
+      cafeUpdate.subscription_status = status;
+      cafeUpdate['subscription.status'] = status;
+      cafeUpdate.is_active = status === 'active';
+      if (status !== 'active') {
+        cafeUpdate.active_sessions = [];
+      }
+    }
 
-      if (status === 'suspended') {
+    if (subscription.cafe_id?._id && Object.keys(cafeUpdate).length > 0) {
+      await Cafe.findByIdAndUpdate(subscription.cafe_id._id, cafeUpdate);
+
+      if (status === 'suspended' || status === 'expired') {
         const io = req.app.get('io');
         if (io) {
-          io.to(`cafe-${subscription.cafe_id._id}`).emit('account-suspended', {
-            message: 'Your account was suspended by the admin. Please contact support at support@qrmenu.com or 1-800-QR-MENU.'
-          });
+          if (status === 'suspended') {
+            io.to(`cafe-${subscription.cafe_id._id}`).emit('account-suspended', {
+              message: 'Your account was suspended by the admin. Please contact support at support@qrmenu.com or 1-800-QR-MENU.'
+            });
+          }
           if (typeof io.in === 'function') {
             io.in(`cafe-${subscription.cafe_id._id}`).disconnectSockets(true);
           }
@@ -583,10 +648,14 @@ const approveSubscriptionRequest = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Request is not pending' });
     }
 
+    const cafe = await Cafe.findById(request.cafe_id);
+    if (!cafe) {
+      return res.status(404).json({ success: false, message: 'Associated café no longer exists' });
+    }
+
     request.status = 'approved';
     await request.save();
 
-    const cafe = await Cafe.findById(request.cafe_id);
     const now = new Date();
 
     if (cafe.subscription?.end_date && new Date(cafe.subscription.end_date) > now && cafe.subscription.status === 'active') {
@@ -691,8 +760,8 @@ const updateSettings = async (req, res, next) => {
     if (yearly_discount_percentage !== undefined) settings.yearly_discount_percentage = Number(yearly_discount_percentage);
     if (maintenance_mode !== undefined) settings.maintenance_mode = maintenance_mode;
     if (starter_features !== undefined) settings.starter_features = starter_features;
-      if (pro_features !== undefined) settings.pro_features = pro_features;
-      if (pro_plus_features !== undefined) settings.pro_plus_features = pro_plus_features;
+    if (pro_features !== undefined) settings.pro_features = pro_features;
+    if (pro_plus_features !== undefined) settings.pro_plus_features = pro_plus_features;
 
     await settings.save();
 
@@ -724,7 +793,7 @@ const uploadGlobalMedia = async (req, res, next) => {
     if (!req.file) {
       return res.status(400).json({ success: false, message: 'Please upload an image file' });
     }
-    
+
     const media = await GlobalMedia.create({
       image_url: req.file.path,
       file_name: req.body.file_name || req.file.originalname,
@@ -794,59 +863,92 @@ const getSubscriptionHistory = async (req, res, next) => {
 const getRevenueHistory = async (req, res, next) => {
   try {
     const { view = 'monthly', year, month } = req.query;
+    const targetYear = Number(year) || new Date().getFullYear();
 
     let matchStage = {};
 
     if (view === 'monthly' && year) {
-      const startOfYear = new Date(Number(year), 0, 1);
-      const endOfYear   = new Date(Number(year), 11, 31, 23, 59, 59, 999);
+      const startOfYear = getStartOfBusinessDay(new Date(Date.UTC(targetYear, 0, 1)));
+      const endOfYear   = getEndOfBusinessDay(new Date(Date.UTC(targetYear, 11, 31)));
       matchStage.created_at = { $gte: startOfYear, $lte: endOfYear };
     } else if (view === 'daily' && year && month) {
-      const startOfMonth = new Date(Number(year), Number(month) - 1, 1);
-      const endOfMonth   = new Date(Number(year), Number(month), 0, 23, 59, 59, 999);
+      const targetMonth = Number(month);
+      const lastDay = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
+      const startOfMonth = getStartOfBusinessDay(new Date(Date.UTC(targetYear, targetMonth - 1, 1)));
+      const endOfMonth   = getEndOfBusinessDay(new Date(Date.UTC(targetYear, targetMonth - 1, lastDay)));
       matchStage.created_at = { $gte: startOfMonth, $lte: endOfMonth };
     } else if (view === 'yearly') {
-      const fiveYearsAgo = new Date();
-      fiveYearsAgo.setFullYear(fiveYearsAgo.getFullYear() - 4);
-      fiveYearsAgo.setMonth(0); fiveYearsAgo.setDate(1); fiveYearsAgo.setHours(0, 0, 0, 0);
-      matchStage.created_at = { $gte: fiveYearsAgo };
+      const startFiveYears = getStartOfBusinessDay(new Date(Date.UTC(new Date().getFullYear() - 4, 0, 1)));
+      matchStage.created_at = { $gte: startFiveYears };
     }
 
     let groupId;
     let sortStage;
     if (view === 'yearly') {
-      groupId = { year: { $year: '$created_at' } };
+      groupId = { year: { $year: { date: '$created_at', timezone: DEFAULT_TIMEZONE } } };
       sortStage = { '_id.year': -1 };
     } else if (view === 'daily') {
       groupId = {
-        year:  { $year:  '$created_at' },
-        month: { $month: '$created_at' },
-        day:   { $dayOfMonth: '$created_at' }
+        year:  { $year:  { date: '$created_at', timezone: DEFAULT_TIMEZONE } },
+        month: { $month: { date: '$created_at', timezone: DEFAULT_TIMEZONE } },
+        day:   { $dayOfMonth: { date: '$created_at', timezone: DEFAULT_TIMEZONE } }
       };
       sortStage = { '_id.year': -1, '_id.month': -1, '_id.day': -1 };
     } else {
       groupId = {
-        year:  { $year:  '$created_at' },
-        month: { $month: '$created_at' }
+        year:  { $year:  { date: '$created_at', timezone: DEFAULT_TIMEZONE } },
+        month: { $month: { date: '$created_at', timezone: DEFAULT_TIMEZONE } }
       };
       sortStage = { '_id.year': -1, '_id.month': -1 };
     }
 
-    const history = await SubscriptionHistory.aggregate([
-      { $match: matchStage },
-      { $group: { _id: groupId, total: { $sum: '$price' }, count: { $sum: 1 } } },
-      { $sort: sortStage }
-    ]);
+    const startOfTargetYear = getStartOfBusinessDay(new Date(Date.UTC(targetYear, 0, 1)));
+    const endOfTargetYear   = getEndOfBusinessDay(new Date(Date.UTC(targetYear, 11, 31)));
 
-    const availableYearsAgg = await SubscriptionHistory.aggregate([
-      { $group: { _id: { year: { $year: '$created_at' } } } },
-      { $sort: { '_id.year': -1 } }
+    const [history, availableYearsAgg, monthsWithDataAgg, latestDoc] = await Promise.all([
+      SubscriptionHistory.aggregate([
+        { $match: matchStage },
+        { $group: { _id: groupId, total: { $sum: '$price' }, count: { $sum: 1 } } },
+        { $sort: sortStage }
+      ]),
+      SubscriptionHistory.aggregate([
+        { $group: { _id: { year: { $year: { date: '$created_at', timezone: DEFAULT_TIMEZONE } } } } },
+        { $sort: { '_id.year': -1 } }
+      ]),
+      SubscriptionHistory.aggregate([
+        { $match: { created_at: { $gte: startOfTargetYear, $lte: endOfTargetYear } } },
+        {
+          $group: {
+            _id: { month: { $month: { date: '$created_at', timezone: DEFAULT_TIMEZONE } } },
+            total: { $sum: '$price' },
+            count: { $sum: 1 }
+          }
+        },
+        { $sort: { '_id.month': 1 } }
+      ]),
+      SubscriptionHistory.findOne().sort({ created_at: -1 }).select('created_at').lean()
     ]);
 
     const availableYearsList = availableYearsAgg.map(y => y._id.year).filter(Boolean);
     const currentYear = new Date().getFullYear();
     if (!availableYearsList.includes(currentYear)) {
       availableYearsList.unshift(currentYear);
+    }
+
+    const monthsWithData = monthsWithDataAgg
+      .filter(m => m._id?.month)
+      .map(m => ({ month: m._id.month, total: m.total, count: m.count }));
+
+    let latestPeriod = null;
+    if (latestDoc?.created_at) {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: DEFAULT_TIMEZONE,
+        year: 'numeric',
+        month: 'numeric'
+      }).formatToParts(new Date(latestDoc.created_at));
+      const lYear = Number(parts.find(p => p.type === 'year')?.value);
+      const lMonth = Number(parts.find(p => p.type === 'month')?.value);
+      if (lYear && lMonth) latestPeriod = { year: lYear, month: lMonth };
     }
 
     res.json({
@@ -856,7 +958,9 @@ const getRevenueHistory = async (req, res, next) => {
         year: year ? Number(year) : null,
         month: month ? Number(month) : null,
         history,
-        availableYears: availableYearsList
+        availableYears: availableYearsList,
+        monthsWithData,
+        latestPeriod
       }
     });
   } catch (error) {
@@ -870,14 +974,14 @@ const getAllPayments = async (req, res, next) => {
   try {
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const limit = Math.min(Math.max(1, parseInt(req.query.limit) || 20), 100);
-    
+
     const total = await SubscriptionHistory.countDocuments();
     const payments = await SubscriptionHistory.find()
       .populate('cafe_id', 'name email phone')
       .sort({ created_at: -1 })
       .skip((page - 1) * limit)
       .limit(limit);
-      
+
     res.json({
       success: true,
       data: payments,
@@ -927,6 +1031,12 @@ const getSystemLogs = async (req, res, next) => {
 const clearSystemLogs = async (req, res, next) => {
   try {
     await SystemLog.deleteMany({});
+    logger.security('SECURITY_PRIVILEGED_ACTION', {
+      action: 'CLEAR_SYSTEM_LOGS',
+      admin_id: req.user?._id,
+      ip: req.ip,
+      request_id: req.id
+    });
     res.json({ success: true, message: 'All system logs cleared' });
   } catch (error) {
     next(error);

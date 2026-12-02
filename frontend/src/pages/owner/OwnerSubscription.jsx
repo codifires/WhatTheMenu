@@ -15,27 +15,27 @@ const OwnerSubscription = () => {
   const [paymentIncomplete, setPaymentIncomplete] = useState(false)
   const [lastAttemptedPlan, setLastAttemptedPlan] = useState('pro_plus')
   
-  const [basicPrice, setBasicPrice] = useState(199)
-  const [starterPrice, setStarterPrice] = useState(299)
-  const [proPrice, setProPrice] = useState(499)
+  const [starterPrice, setStarterPrice] = useState(199)
+  const [proPrice, setProPrice] = useState(299)
+  const [proPlusPrice, setProPlusPrice] = useState(499)
   const [yearlyDiscountPercentage, setYearlyDiscountPercentage] = useState(20)
   const [billingCycle, setBillingCycle] = useState('monthly')
   const [adminUpiId, setAdminUpiId] = useState('superadmin@okaxis')
   const [platformName, setPlatformName] = useState('WhatTheMenu SaaS')
-  const [basicFeatures, setBasicFeatures] = useState([
+  const [starterFeatures, setStarterFeatures] = useState([
     'Digital QR Menu',
     'Basic Analytics',
-    'Up to 15 Menu Items',
+    'Up to 25 Menu Items',
     'Standard Support'
   ])
-  const [starterFeatures, setStarterFeatures] = useState([
+  const [proFeatures, setProFeatures] = useState([
     'Digital QR Menu & Tables',
     'Real-time Order KDS',
-    'Detailed Sales Analytics',
+    'Up to 100 Menu Items',
     'Sound Chime Alerts'
   ])
-  const [proFeatures, setProFeatures] = useState([
-    'Everything in Starter',
+  const [proPlusFeatures, setProPlusFeatures] = useState([
+    'Everything in Pro',
     'Advanced Analytics & Reports',
     'Priority 24/7 Phone Support',
     'Custom Branding & Standees',
@@ -47,15 +47,15 @@ const OwnerSubscription = () => {
   const fetchSettings = () => {
     publicAPI.getSettings().then(res => {
       const d = res.data?.data || {}
-      if (d.basic_price) setBasicPrice(d.basic_price)
       if (d.starter_price) setStarterPrice(d.starter_price)
       if (d.pro_price) setProPrice(d.pro_price)
+      if (d.pro_plus_price) setProPlusPrice(d.pro_plus_price)
       if (d.yearly_discount_percentage) setYearlyDiscountPercentage(d.yearly_discount_percentage)
       if (d.admin_upi_id) setAdminUpiId(d.admin_upi_id)
       if (d.platform_name) setPlatformName(d.platform_name)
-      if (d.basic_features?.length > 0) setBasicFeatures(d.basic_features)
       if (d.starter_features?.length > 0) setStarterFeatures(d.starter_features)
       if (d.pro_features?.length > 0) setProFeatures(d.pro_features)
+      if (d.pro_plus_features?.length > 0) setProPlusFeatures(d.pro_plus_features)
     }).catch(() => {})
   }
 
@@ -72,19 +72,19 @@ const OwnerSubscription = () => {
     ? new Date(subscription.end_date).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) 
     : 'No expiry (Trial)'
   
-  const displayPlanName = planName === 'starter' ? 'Free Trial / Starter' : planName === 'pro' ? 'Starter Plan' : 'Pro Plus Plan'
+  const displayPlanName = planName === 'starter' ? 'Free Trial / Starter' : planName === 'pro' ? 'Pro Plan' : 'Pro Plus Plan'
   const isCurrentPlanYearly = subscription?.billing_cycle === 'yearly'
   
-  const basicPriceYearly = Math.round(basicPrice * 12 * (1 - yearlyDiscountPercentage / 100))
   const starterPriceYearly = Math.round(starterPrice * 12 * (1 - yearlyDiscountPercentage / 100))
   const proPriceYearly = Math.round(proPrice * 12 * (1 - yearlyDiscountPercentage / 100))
+  const proPlusPriceYearly = Math.round(proPlusPrice * 12 * (1 - yearlyDiscountPercentage / 100))
   
-  const currentPrice = planName === 'starter' ? 0 : planName === 'pro' ? (isCurrentPlanYearly ? starterPriceYearly : starterPrice) : (isCurrentPlanYearly ? proPriceYearly : proPrice)
+  const currentPrice = planName === 'starter' ? 0 : planName === 'pro' ? (isCurrentPlanYearly ? proPriceYearly : proPrice) : (isCurrentPlanYearly ? proPlusPriceYearly : proPlusPrice)
   const displayPrice = planName === 'starter' ? '₹0/month' : `₹${currentPrice}/${isCurrentPlanYearly ? 'year' : 'month'}`
 
   const upcoming = user?.upcoming_subscription
   const hasUpcoming = upcoming && upcoming.plan_name
-  const upcomingPlanName = hasUpcoming ? (upcoming.plan_name === 'pro' ? 'Starter Plan' : 'Pro Plus Plan') : null
+  const upcomingPlanName = hasUpcoming ? (upcoming.plan_name === 'pro' ? 'Pro Plan' : 'Pro Plus Plan') : null
 
   const isPending = !!pendingRequest
 
@@ -317,12 +317,12 @@ const OwnerSubscription = () => {
             </div>
 
             <button
-              onClick={() => handleStartUpgrade(planName === 'pro_plus' ? 'pro' : 'pro_plus')}
+              onClick={() => handleStartUpgrade('pro_plus')}
               disabled={loading}
               className="py-2.5 px-5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-500 hover:from-indigo-500 hover:to-cyan-400 text-white font-bold text-xs shadow-lg shadow-indigo-500/20 active:scale-[0.99] transition-all flex items-center gap-2"
             >
               <Zap className="w-4 h-4" />
-              <span>{planName === 'pro_plus' ? 'Manage Pro Plus' : 'Upgrade to Pro Plus'}</span>
+              <span>{planName === 'pro_plus' ? 'Renew Pro Plus' : 'Upgrade to Pro Plus'}</span>
             </button>
           </div>
         </div>
@@ -417,7 +417,7 @@ const OwnerSubscription = () => {
 
               <div className="mb-6">
                 <span className="text-3xl font-black font-heading text-[var(--text-primary)]">
-                  ₹{billingCycle === 'yearly' ? basicPriceYearly : basicPrice}
+                  ₹{billingCycle === 'yearly' ? starterPriceYearly : starterPrice}
                 </span>
                 <span className="text-xs text-[var(--text-tertiary)] font-medium ml-1">
                   /{billingCycle === 'yearly' ? 'year' : 'month'}
@@ -425,7 +425,7 @@ const OwnerSubscription = () => {
               </div>
 
               <div className="space-y-3 mb-6">
-                {basicFeatures.map((feat, idx) => (
+                {starterFeatures.map((feat, idx) => (
                   <div key={idx} className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
                     <Check className="w-4 h-4 text-emerald-400 flex-shrink-0" />
                     <span>{feat}</span>
@@ -435,11 +435,10 @@ const OwnerSubscription = () => {
             </div>
 
             <button
-              onClick={() => handleStartUpgrade('starter')}
-              disabled={loading || planName === 'starter'}
-              className="w-full py-3 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-input)] hover:bg-[var(--bg-card-hover)] text-xs font-bold text-[var(--text-primary)] disabled:opacity-50 transition-colors"
+              disabled
+              className="w-full py-3 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-input)] text-xs font-bold text-[var(--text-primary)] opacity-60 cursor-default"
             >
-              {planName === 'starter' ? 'Current Plan' : 'Select Starter'}
+              {planName === 'starter' ? 'Current Plan (Trial)' : 'Starter Tier'}
             </button>
           </div>
 
@@ -462,7 +461,7 @@ const OwnerSubscription = () => {
 
               <div className="mb-6">
                 <span className="text-3xl font-black font-heading text-indigo-400">
-                  ₹{billingCycle === 'yearly' ? starterPriceYearly : starterPrice}
+                  ₹{billingCycle === 'yearly' ? proPriceYearly : proPrice}
                 </span>
                 <span className="text-xs text-[var(--text-tertiary)] font-medium ml-1">
                   /{billingCycle === 'yearly' ? 'year' : 'month'}
@@ -470,7 +469,7 @@ const OwnerSubscription = () => {
               </div>
 
               <div className="space-y-3 mb-6">
-                {starterFeatures.map((feat, idx) => (
+                {proFeatures.map((feat, idx) => (
                   <div key={idx} className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
                     <Check className="w-4 h-4 text-emerald-400 flex-shrink-0" />
                     <span>{feat}</span>
@@ -504,7 +503,7 @@ const OwnerSubscription = () => {
 
               <div className="mb-6">
                 <span className="text-3xl font-black font-heading text-amber-400">
-                  ₹{billingCycle === 'yearly' ? proPriceYearly : proPrice}
+                  ₹{billingCycle === 'yearly' ? proPlusPriceYearly : proPlusPrice}
                 </span>
                 <span className="text-xs text-[var(--text-tertiary)] font-medium ml-1">
                   /{billingCycle === 'yearly' ? 'year' : 'month'}
@@ -512,7 +511,7 @@ const OwnerSubscription = () => {
               </div>
 
               <div className="space-y-3 mb-6">
-                {proFeatures.map((feat, idx) => (
+                {proPlusFeatures.map((feat, idx) => (
                   <div key={idx} className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
                     <Check className="w-4 h-4 text-emerald-400 flex-shrink-0" />
                     <span>{feat}</span>

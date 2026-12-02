@@ -23,7 +23,7 @@ const {
   updateThemeSettings,
   getGlobalMedia
 } = require('../controllers/ownerController');
-const { protect, authorize } = require('../middleware/auth');
+const { protect, authorize, blockDemoMutation, requireActiveSubscription } = require('../middleware/auth');
 const upload = require('../middleware/upload');
 const {
   apiLimiter,
@@ -59,40 +59,40 @@ router.get('/revenue', analyticsLimiter, getRevenueValidator, getRevenueHistory)
 // Categories
 router.route('/categories')
   .get(getCategories)
-  .post(categoryValidator, createCategory);
+  .post(blockDemoMutation, requireActiveSubscription, categoryValidator, createCategory);
 
 router.route('/categories/:id')
-  .put(updateCategoryValidator, updateCategory)
-  .delete(mongoIdParamValidator, deleteCategory);
+  .put(blockDemoMutation, requireActiveSubscription, updateCategoryValidator, updateCategory)
+  .delete(blockDemoMutation, requireActiveSubscription, mongoIdParamValidator, deleteCategory);
 
 // Menu Items
-router.put('/menu-items/reorder', reorderMenuItemsValidator, reorderMenuItems);
+router.put('/menu-items/reorder', blockDemoMutation, requireActiveSubscription, reorderMenuItemsValidator, reorderMenuItems);
 
 router.route('/menu-items')
   .get(getMenuItems)
-  .post(uploadLimiter, upload.single('image'), menuItemValidator, createMenuItem);
+  .post(blockDemoMutation, requireActiveSubscription, uploadLimiter, upload.single('image'), menuItemValidator, createMenuItem);
 
 router.route('/menu-items/:id')
-  .put(uploadLimiter, upload.single('image'), updateMenuItemValidator, updateMenuItem)
-  .delete(mongoIdParamValidator, deleteMenuItem);
+  .put(blockDemoMutation, requireActiveSubscription, uploadLimiter, upload.single('image'), updateMenuItemValidator, updateMenuItem)
+  .delete(blockDemoMutation, requireActiveSubscription, mongoIdParamValidator, deleteMenuItem);
 
-router.put('/menu-items/:id/availability', toggleAvailabilityValidator, toggleAvailability);
+router.put('/menu-items/:id/availability', blockDemoMutation, requireActiveSubscription, toggleAvailabilityValidator, toggleAvailability);
 
 // Orders
 router.get('/orders', getOrdersValidator, getOrders);
-router.put('/orders/:id/status', orderStatusValidator, updateOrderStatus);
-router.put('/orders/:id/payment', updatePaymentStatusValidator, updatePaymentStatus);
+router.put('/orders/:id/status', blockDemoMutation, orderStatusValidator, updateOrderStatus);
+router.put('/orders/:id/payment', blockDemoMutation, updatePaymentStatusValidator, updatePaymentStatus);
 
 // QR Code
 router.get('/qr-code', getQRCode);
-router.post('/qr-code/regenerate', sensitiveActionLimiter, regenerateQRCode);
+router.post('/qr-code/regenerate', blockDemoMutation, requireActiveSubscription, sensitiveActionLimiter, regenerateQRCode);
 
 // Feedback
 router.get('/feedback', getFeedback);
 
 // Settings
-router.put('/settings', uploadLimiter, upload.single('logo'), settingsValidator, updateSettings);
-router.put('/settings/theme', themeSettingsValidator, updateThemeSettings);
+router.put('/settings', blockDemoMutation, uploadLimiter, upload.single('logo'), settingsValidator, updateSettings);
+router.put('/settings/theme', blockDemoMutation, requireActiveSubscription, themeSettingsValidator, updateThemeSettings);
 
 // Global Media
 router.get('/media/global', getGlobalMedia);

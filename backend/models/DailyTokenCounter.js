@@ -62,14 +62,23 @@ dailyTokenCounterSchema.statics.getNextToken = async function (cafeId) {
           }
         }
 
-        if (maxExisting > 1) {
-          // Adjust counter to maxExisting
+        if (maxExisting >= 1) {
+          // Adjust counter to maxExisting + 1 so seq === 1 recovery never collides with an existing token
+          const nextSeq = maxExisting + 1;
           const updated = await this.findOneAndUpdate(
-            { cafe_id: cafeId, date: dateStr, seq: { $lte: maxExisting } },
-            { $set: { seq: maxExisting } },
+            { cafe_id: cafeId, date: dateStr, seq: 1 },
+            { $set: { seq: nextSeq } },
             { new: true }
           );
-          return `#${updated ? updated.seq : maxExisting}`;
+          if (updated) {
+            return `#${updated.seq}`;
+          }
+          const bumped = await this.findOneAndUpdate(
+            { cafe_id: cafeId, date: dateStr },
+            { $inc: { seq: 1 } },
+            { new: true }
+          );
+          return `#${bumped.seq}`;
         }
       }
 
