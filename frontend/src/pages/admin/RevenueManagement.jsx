@@ -393,14 +393,14 @@ const RevenueManagement = () => {
                       background: isSelected
                         ? 'linear-gradient(135deg,#7c3aed,#4f46e5)'
                         : hasData
-                        ? 'rgba(124,58,237,0.22)'
-                        : 'transparent',
+                          ? 'rgba(124,58,237,0.22)'
+                          : 'transparent',
                       color: isSelected ? '#ffffff' : hasData ? '#ddd6fe' : 'var(--text-tertiary)',
                       outline: isSelected
                         ? '1px solid rgba(124,58,237,0.55)'
                         : hasData
-                        ? '1px solid rgba(167,139,250,0.45)'
-                        : '1px solid var(--border-light, rgba(255,255,255,0.06))',
+                          ? '1px solid rgba(167,139,250,0.45)'
+                          : '1px solid var(--border-light, rgba(255,255,255,0.06))',
                       boxShadow: isSelected ? '0 2px 10px rgba(124,58,237,0.35)' : hasData ? '0 0 10px rgba(124,58,237,0.12)' : 'none',
                       fontFamily: "'Inter',sans-serif",
                       transition: 'all 0.15s',
