@@ -441,17 +441,24 @@ export const NotificationProvider = ({ children }) => {
 
       // 2. Real-time Plan Activation / Renewal Notification
       socket.on('subscription-activated', (data) => {
-        const planName = (data?.plan || user.subscription_plan || 'Starter').toUpperCase()
+        const rawPlan = data?.plan_name || data?.plan || user?.subscription?.plan_name || 'starter'
+        const planLabel = rawPlan === 'pro_plus' ? 'Pro Plus' : rawPlan === 'pro' ? 'Pro' : 'Starter'
         addNotification({
           id: `sub_active_${Date.now()}`,
-          title: `🎉 ${planName} Plan Active!`,
-          message: `Your subscription has been activated successfully. Enjoy 0% commission and all features!`,
+          title: `🎉 ${planLabel.toUpperCase()} Plan ${data?.queued ? 'Queued' : 'Active'}!`,
+          message: data?.queued
+            ? `Your ${planLabel} plan is queued and will activate automatically when your current cycle ends.`
+            : `Your ${planLabel} subscription has been activated successfully. Enjoy 0% commission and all features!`,
           type: 'plan',
           link: '/owner/subscription',
-          meta: { plan: planName }
+          meta: { plan: rawPlan }
         })
 
-        toast.success(`🎉 Subscription successfully activated!`, {
+        toast.success(
+          data?.queued
+            ? `📅 ${planLabel} Plan queued for your next cycle!`
+            : `🎉 ${planLabel} Subscription successfully activated!`,
+          {
           duration: 5000,
           style: {
             background: 'var(--bg-shell)',

@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const sendEmail = require('../utils/sendEmail');
 const { resetPasswordTemplate } = require('../utils/emailTemplates');
 const logger = require('../utils/logger');
+const { resolveCafeSubscriptionLifecycle, isCafeSubscriptionActive } = require('../utils/subscriptionLifecycle');
 
 // Helper to determine clean Frontend URL for emails (never trust arbitrary unvalidated Host headers)
 const getCleanFrontendUrl = (req) => {
@@ -218,6 +219,7 @@ const login = async (req, res, next) => {
     }
 
     if (role === 'owner') {
+      await resolveCafeSubscriptionLifecycle(user, req.app?.get?.('io'));
       if (!user.active_sessions) user.active_sessions = [];
       
       // Clean up expired sessions (older than 7 days)
@@ -285,22 +287,28 @@ const login = async (req, res, next) => {
 // @route   GET /api/auth/me
 const getMe = async (req, res, next) => {
   try {
-    const user = req.user;
+    let user = req.user;
     let pendingRequest = null;
     let subscription = user.subscription;
     
     if (user.role === 'owner') {
+      user = await resolveCafeSubscriptionLifecycle(user, req.app?.get?.('io')) || user;
+      subscription = user.subscription;
       pendingRequest = await SubscriptionRequest.findOne({ cafe_id: user._id, status: 'pending' }).sort({ created_at: -1 });
       
-      // Patch for existing users missing the embedded subscription or missing end_date
-      if (!subscription || !subscription.end_date) {
-        const activeSub = await Subscription.findOne({ cafe_id: user._id, status: 'active' }).sort({ created_at: -1 }).lean();
-        if (activeSub) {
+      // Patch for existing users missing embedded subscription, end_date, or billing_cycle
+      if (!subscription || !subscription.end_date || !subscription.billing_cycle) {
+        const latestSub = await Subscription.findOne({
+          cafe_id: user._id,
+          status: { $in: ['active', 'cancelled', 'expired'] }
+        }).sort({ created_at: -1 }).lean();
+        if (latestSub) {
           subscription = {
-            plan_name: activeSub.plan_name,
-            start_date: activeSub.start_date,
-            end_date: activeSub.end_date,
-            status: activeSub.status
+            plan_name: subscription?.plan_name || latestSub.plan_name,
+            billing_cycle: subscription?.billing_cycle || latestSub.billing_cycle || 'monthly',
+            start_date: subscription?.start_date || latestSub.start_date,
+            end_date: subscription?.end_date || latestSub.end_date,
+            status: subscription?.status || (latestSub.status === 'cancelled' ? 'active' : latestSub.status)
           };
           try {
             await Cafe.findByIdAndUpdate(user._id, { subscription });
@@ -328,6 +336,8 @@ const getMe = async (req, res, next) => {
           subscription_status: user.subscription_status,
           subscription: subscription,
           upcoming_subscription: user.upcoming_subscription,
+          has_autopay: Boolean(user.razorpay_subscription_id),
+          is_subscription_expired: !isCafeSubscriptionActive(user),
           pending_request: pendingRequest
         })
       }

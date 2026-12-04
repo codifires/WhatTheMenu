@@ -39,6 +39,7 @@ const {
   cafeIdParamValidator,
   createCafeValidator,
   updateCafeValidator,
+  activateCafeValidator,
   updateSubscriptionValidator,
   rejectSubscriptionRequestValidator,
   updatePlatformSettingsValidator,
@@ -64,7 +65,7 @@ router.route('/cafes/:id')
   .delete(sensitiveActionLimiter, mongoIdParamValidator, deleteCafe);
 
 router.put('/cafes/:id/suspend', sensitiveActionLimiter, mongoIdParamValidator, suspendCafe);
-router.put('/cafes/:id/activate', sensitiveActionLimiter, mongoIdParamValidator, activateCafe);
+router.put('/cafes/:id/activate', sensitiveActionLimiter, activateCafeValidator, activateCafe);
 
 // Subscriptions
 router.route('/subscriptions')

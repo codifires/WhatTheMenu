@@ -21,6 +21,14 @@ export default function CafeManagement() {
   const [form, setForm] = useState({ 
     name: '', email: '', password: '', phone: '', address: '', plan_name: 'starter' 
   })
+  const [authModalCafe, setAuthModalCafe] = useState(null)
+  const [authSubmitting, setAuthSubmitting] = useState(false)
+  const [authForm, setAuthForm] = useState({
+    plan_name: 'pro_plus',
+    duration_days: 30,
+    amount: 0,
+    note: ''
+  })
 
   useEffect(() => { 
     fetchCafes(page) 
@@ -81,18 +89,56 @@ export default function CafeManagement() {
     }
   }
 
+  const isCafeExpiredByDate = (cafe) => {
+    const end = cafe?.subscription?.end_date ? new Date(cafe.subscription.end_date) : null
+    return !end || end <= new Date()
+  }
+
   const handleToggleStatus = async (cafe) => {
+    const isEffectivelyActive = cafe.subscription_status === 'active' && !isCafeExpiredByDate(cafe)
     try {
-      if (cafe.subscription_status === 'active') {
+      if (isEffectivelyActive) {
         await adminAPI.suspendCafe(cafe._id)
         toast.success(`${cafe.name} has been suspended`)
-      } else {
-        await adminAPI.activateCafe(cafe._id)
-        toast.success(`${cafe.name} is now active`)
+        fetchCafes(page)
+        return
       }
-      fetchCafes()
-    } catch { 
-      toast.error('Failed to update café status') 
+      if (isCafeExpiredByDate(cafe)) {
+        setAuthForm({
+          plan_name: cafe.subscription?.plan_name || 'pro',
+          duration_days: 30,
+          amount: 0,
+          note: ''
+        })
+        setAuthModalCafe(cafe)
+        return
+      }
+      await adminAPI.activateCafe(cafe._id)
+      toast.success(`${cafe.name} is now active`)
+      fetchCafes(page)
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update café status')
+    }
+  }
+
+  const handleAuthorizeSubmit = async (e) => {
+    e.preventDefault()
+    if (!authModalCafe) return
+    setAuthSubmitting(true)
+    try {
+      const res = await adminAPI.activateCafe(authModalCafe._id, {
+        plan_name: authForm.plan_name,
+        duration_days: Number(authForm.duration_days) || 30,
+        amount: Number(authForm.amount) || 0,
+        note: authForm.note || ''
+      })
+      toast.success(res.data?.message || `${authModalCafe.name} authorized and activated!`)
+      setAuthModalCafe(null)
+      fetchCafes(page)
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to authorize activation')
+    } finally {
+      setAuthSubmitting(false)
     }
   }
 
@@ -200,7 +246,11 @@ export default function CafeManagement() {
                 </tr>
               ) : (
                 cafes.map(cafe => {
-                  const isActive = cafe.subscription_status === 'active'
+                  const expiredByDate = isCafeExpiredByDate(cafe)
+                  const isActive = cafe.subscription_status === 'active' && !expiredByDate
+                  const displayStatus = cafe.subscription_status === 'active' && expiredByDate
+                    ? 'expired'
+                    : cafe.subscription_status
                   const planName = cafe.subscription?.plan_name || 'starter'
 
                   return (
@@ -244,10 +294,12 @@ export default function CafeManagement() {
                         <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border capitalize ${
                           isActive
                             ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                            : displayStatus === 'expired'
+                            ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
                             : 'bg-rose-500/10 text-rose-400 border-rose-500/20'
                         }`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-                          <span>{cafe.subscription_status}</span>
+                          <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-400' : displayStatus === 'expired' ? 'bg-amber-400' : 'bg-rose-400'}`} />
+                          <span>{displayStatus}</span>
                         </span>
                       </td>
 
@@ -279,7 +331,7 @@ export default function CafeManagement() {
 
                           <button
                             onClick={() => handleToggleStatus(cafe)}
-                            title={isActive ? 'Suspend account' : 'Activate account'}
+                            title={isActive ? 'Suspend account' : expiredByDate ? 'Admin Authorize & Activate' : 'Activate account'}
                             className={`p-1.5 rounded-lg border transition-colors ${
                               isActive
                                 ? 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border-amber-500/20'
@@ -450,6 +502,127 @@ export default function CafeManagement() {
                   type="button"
                   onClick={() => { setShowModal(false); resetForm() }}
                   className="px-4 py-2.5 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-input)] hover:bg-[var(--bg-card-hover)] text-xs font-semibold text-[var(--text-secondary)]"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Admin Plan Authorization Modal (for expired/unpaid cafés) ── */}
+      {authModalCafe && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-[var(--bg-card)] border border-[var(--border-medium)] rounded-3xl max-w-md w-full p-6 shadow-2xl relative">
+            <div className="flex items-center justify-between pb-4 border-b border-[var(--border-medium)] mb-5">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+                  <Shield className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-[var(--text-primary)]">
+                    Authorize Plan Activation
+                  </h3>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Grant access for {authModalCafe.name} without online payment
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setAuthModalCafe(null)}
+                className="p-2 rounded-xl bg-[var(--bg-input)] hover:bg-[var(--bg-card-hover)] text-[var(--text-secondary)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAuthorizeSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] mb-1.5">
+                  Authorized Plan Tier
+                </label>
+                <select
+                  value={authForm.plan_name}
+                  onChange={e => setAuthForm({ ...authForm, plan_name: e.target.value })}
+                  className="w-full px-4 py-2.5 bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl text-sm text-[var(--text-primary)] focus:outline-none focus:border-indigo-500"
+                >
+                  <option value="starter">Starter / Trial</option>
+                  <option value="pro">Pro Standard</option>
+                  <option value="pro_plus">Pro Plus Ultra</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] mb-1.5">
+                  Validity Duration (Days)
+                </label>
+                <div className="grid grid-cols-4 gap-2 mb-2">
+                  {[7, 14, 30, 365].map(d => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setAuthForm({ ...authForm, duration_days: d })}
+                      className={`py-2 rounded-xl text-xs font-bold border transition-all ${
+                        Number(authForm.duration_days) === d
+                          ? 'bg-indigo-600 text-white border-indigo-500'
+                          : 'bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-medium)]'
+                      }`}
+                    >
+                      {d === 365 ? '1 Year' : `${d} Days`}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="number"
+                  min={1}
+                  max={3650}
+                  value={authForm.duration_days}
+                  onChange={e => setAuthForm({ ...authForm, duration_days: e.target.value })}
+                  className="w-full px-4 py-2 bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl text-sm text-[var(--text-primary)] focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] mb-1.5">
+                  Settled Amount (₹, 0 = Complimentary)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={authForm.amount}
+                  onChange={e => setAuthForm({ ...authForm, amount: e.target.value })}
+                  className="w-full px-4 py-2.5 bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl text-sm text-[var(--text-primary)] focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] mb-1.5">
+                  Admin Note (Optional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={200}
+                  value={authForm.note}
+                  onChange={e => setAuthForm({ ...authForm, note: e.target.value })}
+                  placeholder="e.g. Offline settlement verified or trial extension"
+                  className="w-full px-4 py-2.5 bg-[var(--bg-input)] border border-[var(--border-medium)] rounded-xl text-sm text-[var(--text-primary)] focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div className="pt-2 flex gap-3">
+                <button
+                  type="submit"
+                  disabled={authSubmitting}
+                  className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md disabled:opacity-50 transition-all flex items-center justify-center gap-2"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{authSubmitting ? 'Authorizing...' : 'Authorize & Activate'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuthModalCafe(null)}
+                  className="px-4 py-2.5 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-input)] text-xs font-semibold text-[var(--text-secondary)]"
                 >
                   Cancel
                 </button>

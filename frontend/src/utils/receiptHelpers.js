@@ -264,3 +264,190 @@ export const buildModernVectorPDF = (order = {}, cafe = {}) => {
 
   return pdf
 }
+
+/**
+ * Generates and downloads a branded A4 Subscription Plan Invoice PDF using jsPDF.
+ */
+export const downloadSubscriptionInvoicePDF = (invoice = {}, cafe = {}) => {
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+  const pageWidth = pdf.internal.pageSize.getWidth()
+  const margin = 14
+  const contentWidth = pageWidth - margin * 2
+
+  const platformName = invoice.platform?.platform_name || 'WhatTheMenu SaaS'
+  const platformEmail = invoice.platform?.contact_email || 'support@whatthemenu.com'
+  const invoiceNo = invoice.invoice_number || `WTM-INV-${String(invoice.id || '').slice(-8).toUpperCase()}`
+  const issuedDate = invoice.issued_at
+    ? new Date(invoice.issued_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+    : new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+  const startStr = invoice.start_date
+    ? new Date(invoice.start_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+    : 'N/A'
+  const endStr = invoice.end_date
+    ? new Date(invoice.end_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+    : 'N/A'
+
+  const planRaw = invoice.plan_name || 'pro'
+  const planTitle = planRaw === 'pro_plus' ? 'Pro Plus Ultra Plan' : planRaw === 'pro' ? 'Pro Standard Plan' : 'Starter Plan'
+  const cycleLabel = invoice.billing_cycle === 'yearly' ? 'Annual (Yearly)' : 'Monthly'
+  const totalAmount = Number(invoice.amount ?? 0)
+  const taxRate = Number(invoice.tax_rate ?? 0)
+  const baseAmount = taxRate > 0 && totalAmount > 0
+    ? Math.round((totalAmount / (1 + taxRate / 100)) * 100) / 100
+    : totalAmount
+  const taxAmount = Math.max(0, Math.round((totalAmount - baseAmount) * 100) / 100)
+
+  const isAdminAuth = invoice.payment_provider === 'admin_authorized'
+  const statusLabel = isAdminAuth ? 'ADMIN AUTHORIZED' : String(invoice.status || 'PAID').toUpperCase()
+
+  // Background & card
+  pdf.setFillColor(248, 250, 252)
+  pdf.rect(0, 0, pageWidth, 297, 'F')
+
+  pdf.setFillColor(255, 255, 255)
+  pdf.setDrawColor(226, 232, 240)
+  pdf.roundedRect(margin, margin, contentWidth, 269, 4, 4, 'FD')
+
+  // Top Indigo Header Banner
+  pdf.setFillColor(79, 70, 229)
+  pdf.roundedRect(margin, margin, contentWidth, 34, 4, 4, 'F')
+  pdf.rect(margin, margin + 20, contentWidth, 14, 'F')
+
+  pdf.setFont('helvetica', 'bold')
+  pdf.setFontSize(17)
+  pdf.setTextColor(255, 255, 255)
+  pdf.text(String(platformName).slice(0, 36), margin + 10, margin + 15)
+
+  pdf.setFont('helvetica', 'normal')
+  pdf.setFontSize(9.5)
+  pdf.setTextColor(224, 231, 255)
+  pdf.text(platformEmail, margin + 10, margin + 22)
+
+  pdf.setFont('helvetica', 'bold')
+  pdf.setFontSize(14)
+  pdf.setTextColor(255, 255, 255)
+  pdf.text('SUBSCRIPTION INVOICE', pageWidth - margin - 10, margin + 15, { align: 'right' })
+
+  pdf.setFont('helvetica', 'normal')
+  pdf.setFontSize(9.5)
+  pdf.text(`#${invoiceNo}`, pageWidth - margin - 10, margin + 22, { align: 'right' })
+
+  let y = margin + 46
+
+  // Billed To & Invoice Metadata
+  pdf.setFont('helvetica', 'bold')
+  pdf.setFontSize(8.5)
+  pdf.setTextColor(100, 116, 139)
+  pdf.text('BILLED TO', margin + 10, y)
+  pdf.text('INVOICE DETAILS', pageWidth / 2 + 6, y)
+
+  y += 6
+  pdf.setFont('helvetica', 'bold')
+  pdf.setFontSize(12)
+  pdf.setTextColor(15, 23, 42)
+  pdf.text(String(cafe?.name || 'Cafe Partner').slice(0, 40), margin + 10, y)
+
+  pdf.setFont('helvetica', 'normal')
+  pdf.setFontSize(9.5)
+  pdf.setTextColor(71, 85, 105)
+  if (cafe?.email) {
+    pdf.text(String(cafe.email), margin + 10, y + 6)
+  }
+  if (cafe?.phone) {
+    pdf.text(`Phone: ${cafe.phone}`, margin + 10, y + 12)
+  }
+  if (cafe?.address) {
+    const addrLines = pdf.splitTextToSize(String(cafe.address), 75).slice(0, 2)
+    pdf.text(addrLines, margin + 10, y + 18)
+  }
+
+  // Right column details
+  pdf.text(`Issued Date: ${issuedDate}`, pageWidth / 2 + 6, y)
+  pdf.text(`Billing Cycle: ${cycleLabel}`, pageWidth / 2 + 6, y + 6)
+  pdf.text(`Method: ${String(invoice.payment_method || invoice.payment_provider || 'razorpay').toUpperCase()}`, pageWidth / 2 + 6, y + 12)
+  if (invoice.razorpay_payment_id) {
+    pdf.text(`Payment ID: ${invoice.razorpay_payment_id}`, pageWidth / 2 + 6, y + 18)
+  }
+
+  // Status badge
+  y += 30
+  pdf.setFillColor(isAdminAuth ? 238 : 220, isAdminAuth ? 242 : 252, isAdminAuth ? 255 : 231)
+  pdf.roundedRect(margin + 10, y, 48, 8, 2, 2, 'F')
+  pdf.setFont('helvetica', 'bold')
+  pdf.setFontSize(8.5)
+  pdf.setTextColor(isAdminAuth ? 67 : 21, isAdminAuth ? 56 : 128, isAdminAuth ? 202 : 61)
+  pdf.text(statusLabel, margin + 34, y + 5.5, { align: 'center' })
+
+  y += 16
+
+  // Table header
+  pdf.setFillColor(241, 245, 249)
+  pdf.rect(margin + 10, y, contentWidth - 20, 9, 'F')
+  pdf.setFont('helvetica', 'bold')
+  pdf.setFontSize(8.5)
+  pdf.setTextColor(71, 85, 105)
+  pdf.text('PLAN DESCRIPTION', margin + 14, y + 6)
+  pdf.text('COVERAGE PERIOD', margin + 92, y + 6)
+  pdf.text('AMOUNT', pageWidth - margin - 14, y + 6, { align: 'right' })
+
+  y += 16
+  pdf.setFont('helvetica', 'bold')
+  pdf.setFontSize(10.5)
+  pdf.setTextColor(15, 23, 42)
+  pdf.text(`${planTitle} (${cycleLabel})`, margin + 14, y)
+
+  pdf.setFont('helvetica', 'normal')
+  pdf.setFontSize(9.5)
+  pdf.setTextColor(71, 85, 105)
+  pdf.text(`${startStr} to ${endStr}`, margin + 92, y)
+
+  pdf.setFont('helvetica', 'bold')
+  pdf.setTextColor(15, 23, 42)
+  pdf.text(`Rs. ${totalAmount.toFixed(2)}`, pageWidth - margin - 14, y, { align: 'right' })
+
+  y += 12
+  pdf.setDrawColor(226, 232, 240)
+  pdf.line(margin + 10, y, pageWidth - margin - 10, y)
+  y += 10
+
+  // Totals Box (Tax-inclusive breakdown when taxRate > 0)
+  const boxW = 84
+  const boxX = pageWidth - margin - 10 - boxW
+  const showTaxRow = taxRate > 0 && totalAmount > 0
+  const boxH = showTaxRow ? 34 : 20
+  pdf.setFillColor(248, 250, 252)
+  pdf.setDrawColor(226, 232, 240)
+  pdf.roundedRect(boxX, y, boxW, boxH, 3, 3, 'FD')
+
+  let ty = y + 7
+  if (showTaxRow) {
+    pdf.setFont('helvetica', 'normal')
+    pdf.setFontSize(9)
+    pdf.setTextColor(71, 85, 105)
+    pdf.text('Taxable Value', boxX + 5, ty)
+    pdf.text(`Rs. ${baseAmount.toFixed(2)}`, boxX + boxW - 5, ty, { align: 'right' })
+    ty += 7
+    pdf.text(`GST (${taxRate}% Incl.)`, boxX + 5, ty)
+    pdf.text(`Rs. ${taxAmount.toFixed(2)}`, boxX + boxW - 5, ty, { align: 'right' })
+    ty += 8
+    pdf.line(boxX + 5, ty - 4.5, boxX + boxW - 5, ty - 4.5)
+  }
+
+  pdf.setFont('helvetica', 'bold')
+  pdf.setFontSize(11)
+  pdf.setTextColor(79, 70, 229)
+  pdf.text('Total Paid', boxX + 5, ty + 1)
+  pdf.text(`Rs. ${totalAmount.toFixed(2)}`, boxX + boxW - 5, ty + 1, { align: 'right' })
+
+  // Footer note
+  const footerY = 262
+  pdf.setDrawColor(226, 232, 240)
+  pdf.line(margin + 10, footerY - 6, pageWidth - margin - 10, footerY - 6)
+  pdf.setFont('helvetica', 'normal')
+  pdf.setFontSize(8.5)
+  pdf.setTextColor(100, 116, 139)
+  pdf.text('This is a computer-generated subscription billing invoice. No signature required.', pageWidth / 2, footerY, { align: 'center' })
+
+  pdf.save(`${invoiceNo}.pdf`)
+  return pdf
+}

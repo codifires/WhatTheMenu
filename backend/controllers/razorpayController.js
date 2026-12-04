@@ -16,6 +16,7 @@ const {
   verifyPaymentSignature,
   verifySubscriptionSignature,
 } = razorpayUtils;
+const { resolveCafeSubscriptionLifecycle } = require('../utils/subscriptionLifecycle');
 const logger = require('../utils/logger');
 
 // Helper to resolve the appropriate Razorpay instance and secret for an order
@@ -54,11 +55,24 @@ const resolveSubscriptionPrice = (settings, planName, billingCycle = 'monthly') 
   return monthlyPrice;
 };
 
+// Helper to detect unset or placeholder Razorpay config values (e.g. rzp_test_xxx, plan_xxx)
+const isPlaceholderConfig = (val) => {
+  if (!val || typeof val !== 'string') return true;
+  const trimmed = val.trim();
+  if (!trimmed) return true;
+  return /(?:x{4,}|your_|placeholder|_monthly_id|_yearly_id)/i.test(trimmed);
+};
+
+// Helper to extract human-readable message from Razorpay SDK error objects
+const extractRazorpayError = (err) => {
+  return err?.error?.description || err?.message || 'Razorpay gateway request failed';
+};
+
 // Helper to resolve Razorpay plan ID from env cleanly
 const resolveRazorpayPlanId = (planName, billingCycle = 'monthly') => {
-  const hasProPlusEnv = Boolean(
-    process.env.RAZORPAY_PLAN_ID_PRO_PLUS_MONTHLY || process.env.RAZORPAY_PLAN_ID_PRO_PLUS_YEARLY
-  );
+  const hasProPlusEnv =
+    !isPlaceholderConfig(process.env.RAZORPAY_PLAN_ID_PRO_PLUS_MONTHLY) ||
+    !isPlaceholderConfig(process.env.RAZORPAY_PLAN_ID_PRO_PLUS_YEARLY);
   if (hasProPlusEnv) {
     if (billingCycle === 'yearly') {
       return planName === 'pro_plus'
@@ -107,41 +121,62 @@ const createSubscription = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Café account not found' });
     }
 
+    if (isPlaceholderConfig(process.env.RAZORPAY_KEY_ID) || isPlaceholderConfig(process.env.RAZORPAY_KEY_SECRET)) {
+      return res.status(503).json({
+        success: false,
+        message: 'Platform Razorpay API credentials are not configured on the server. Set valid RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.'
+      });
+    }
+
     const razorpay = getPlatformRazorpay();
 
     // Determine plan ID from env
     const planId = resolveRazorpayPlanId(plan_name, billing_cycle);
 
-    if (!planId) {
-      return res.status(500).json({
+    if (isPlaceholderConfig(planId)) {
+      return res.status(503).json({
         success: false,
-        message: `Razorpay plan ID for ${plan_name} (${billing_cycle}) is not configured on the server.`
+        message: `Razorpay Plan ID for ${plan_name} (${billing_cycle}) is not configured with a valid plan_... ID on the server.`
       });
     }
+
+    const createFreshCustomer = async () => {
+      const customer = await razorpay.customers.create({
+        name: cafe.name,
+        email: cafe.email,
+        contact: cafe.phone || '',
+        notes: { cafe_id: cafeId.toString() }
+      });
+      cafe.razorpay_customer_id = customer.id;
+      await cafe.save({ validateBeforeSave: false });
+      return customer.id;
+    };
 
     // Create or fetch Razorpay customer
     let customerId = cafe.razorpay_customer_id;
     if (!customerId) {
       try {
-        const customer = await razorpay.customers.create({
-          name: cafe.name,
-          email: cafe.email,
-          contact: cafe.phone || '',
-          notes: { cafe_id: cafeId.toString() }
-        });
-        customerId = customer.id;
-        cafe.razorpay_customer_id = customerId;
-        await cafe.save({ validateBeforeSave: false });
+        customerId = await createFreshCustomer();
       } catch (custErr) {
-        console.error('Razorpay customer creation failed:', custErr.message);
-        return res.status(500).json({ success: false, message: 'Failed to create Razorpay customer record' });
+        const desc = extractRazorpayError(custErr);
+        console.error('Razorpay customer creation failed:', desc);
+        if (custErr?.statusCode === 401) {
+          return res.status(502).json({
+            success: false,
+            message: 'Razorpay authentication failed. Verify platform RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.'
+          });
+        }
+        return res.status(502).json({
+          success: false,
+          message: `Failed to create Razorpay customer record: ${desc}`
+        });
       }
     }
 
     // Create Razorpay subscription (do NOT set cafe.razorpay_subscription_id until payment is verified)
-    const subscription = await razorpay.subscriptions.create({
+    const buildSubPayload = (custId) => ({
       plan_id: planId,
-      customer_id: customerId,
+      customer_id: custId,
       total_count: billing_cycle === 'yearly' ? 10 : 120, // Max cycles (10 years)
       customer_notify: 1,
       notes: {
@@ -151,6 +186,39 @@ const createSubscription = async (req, res, next) => {
         cafe_name: cafe.name
       }
     });
+
+    let subscription;
+    try {
+      subscription = await razorpay.subscriptions.create(buildSubPayload(customerId));
+    } catch (subErr) {
+      const desc = extractRazorpayError(subErr);
+      // If cached customer_id belongs to a different Razorpay mode/account, re-create customer once and retry
+      if (subErr?.statusCode === 400 && /customer/i.test(desc)) {
+        try {
+          customerId = await createFreshCustomer();
+          subscription = await razorpay.subscriptions.create(buildSubPayload(customerId));
+        } catch (retryErr) {
+          const retryDesc = extractRazorpayError(retryErr);
+          console.error('Create subscription retry failed:', retryDesc);
+          return res.status(retryErr?.statusCode === 400 ? 400 : 502).json({
+            success: false,
+            message: `Could not create Razorpay subscription: ${retryDesc}`
+          });
+        }
+      } else {
+        console.error('Razorpay subscription creation failed:', desc);
+        if (subErr?.statusCode === 401) {
+          return res.status(502).json({
+            success: false,
+            message: 'Razorpay authentication failed. Verify platform RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.'
+          });
+        }
+        return res.status(subErr?.statusCode === 400 ? 400 : 502).json({
+          success: false,
+          message: `Could not start ${plan_name} (${billing_cycle}) subscription: ${desc}`
+        });
+      }
+    }
 
     res.status(201).json({
       success: true,
@@ -259,57 +327,147 @@ const verifySubscriptionPayment = async (req, res, next) => {
 
     const planName = ['pro', 'pro_plus'].includes(rzpSub.notes?.plan_name) ? rzpSub.notes.plan_name : 'pro_plus';
     const billingCycle = rzpSub.notes?.billing_cycle === 'yearly' ? 'yearly' : 'monthly';
-    const settings = await Settings.getSettings();
-    const price = resolveSubscriptionPrice(settings, planName, billingCycle);
+    const result = await settleSubscriptionPayment({
+      cafe,
+      planName,
+      billingCycle,
+      razorpaySubscriptionId: razorpay_subscription_id,
+      razorpayPaymentId: razorpay_payment_id,
+      razorpayPlanId: rzpSub.plan_id || '',
+      paymentMethod: verifiedPaymentMethod,
+      io: req.app.get('io')
+    });
 
-    // Calculate end date with fair rollover for early renewals
-    const now = new Date();
-    const currentEnd = cafe.subscription?.end_date ? new Date(cafe.subscription.end_date) : null;
-    const baseDate = (currentEnd && currentEnd > now && cafe.subscription?.plan_name === planName)
-      ? new Date(currentEnd)
-      : new Date(now);
-    const daysToAdd = billingCycle === 'yearly' ? 365 : 30;
-    baseDate.setDate(baseDate.getDate() + daysToAdd);
-    const endDate = baseDate;
-
-    // Claim payment ID atomically in SubscriptionHistory BEFORE extending end_date
-    try {
-      await SubscriptionHistory.create({
-        cafe_id: cafe._id,
-        plan_name: planName,
-        price,
-        start_date: now,
-        end_date: endDate,
-        status: 'active',
-        razorpay_payment_id,
-        payment_provider: 'razorpay',
-        payment_method: verifiedPaymentMethod
+    if (result.duplicate) {
+      return res.json({
+        success: true,
+        message: 'Subscription payment already verified',
+        data: {
+          plan_name: cafe.subscription?.plan_name || planName,
+          end_date: cafe.subscription?.end_date || result.endDate,
+          queued: Boolean(cafe.upcoming_subscription?.plan_name)
+        }
       });
-    } catch (histErr) {
-      if (histErr.code === 11000) {
-        return res.json({
-          success: true,
-          message: 'Subscription payment already verified',
-          data: { plan_name: cafe.subscription?.plan_name || planName, end_date: cafe.subscription?.end_date || endDate }
-        });
-      }
-      throw histErr;
     }
 
-    // Activate café subscription
+    res.json({
+      success: true,
+      message: result.queued
+        ? `Payment verified! Your ${planName === 'pro_plus' ? 'Pro Plus' : 'Pro'} plan is queued and will activate automatically when your current cycle ends.`
+        : 'Subscription activated successfully via Razorpay',
+      data: {
+        plan_name: planName,
+        billing_cycle: billingCycle,
+        end_date: result.endDate,
+        queued: result.queued
+      }
+    });
+  } catch (error) {
+    console.error('Verify subscription error:', error);
+    next(error);
+  }
+};
+
+// Shared settlement helper used by both verifySubscriptionPayment and handleSubscriptionWebhook
+const settleSubscriptionPayment = async ({
+  cafe,
+  planName,
+  billingCycle,
+  razorpaySubscriptionId,
+  razorpayPaymentId,
+  razorpayPlanId,
+  paymentMethod,
+  io
+}) => {
+  await resolveCafeSubscriptionLifecycle(cafe, io);
+
+  const settings = await Settings.getSettings();
+  const price = resolveSubscriptionPrice(settings, planName, billingCycle);
+  const now = new Date();
+  const daysToAdd = billingCycle === 'yearly' ? 365 : 30;
+  const currentEnd = cafe.subscription?.end_date ? new Date(cafe.subscription.end_date) : null;
+  const currentPlan = cafe.subscription?.plan_name || 'starter';
+  const currentCycle = cafe.subscription?.billing_cycle || 'monthly';
+  const hasRemainingPaidPlan = Boolean(
+    currentEnd && currentEnd > now && cafe.subscription_status === 'active' && ['pro', 'pro_plus'].includes(currentPlan)
+  );
+  const shouldQueueNext = hasRemainingPaidPlan && (currentPlan !== planName || currentCycle !== billingCycle);
+
+  const startDate = shouldQueueNext ? new Date(currentEnd) : new Date(now);
+  const baseForEnd = (hasRemainingPaidPlan && currentPlan === planName && currentCycle === billingCycle)
+    ? new Date(currentEnd)
+    : new Date(startDate);
+  baseForEnd.setDate(baseForEnd.getDate() + daysToAdd);
+  const endDate = baseForEnd;
+
+  // Claim payment ID atomically in SubscriptionHistory BEFORE mutating café state
+  try {
+    await SubscriptionHistory.create({
+      cafe_id: cafe._id,
+      plan_name: planName,
+      price,
+      start_date: startDate,
+      end_date: endDate,
+      status: 'active',
+      razorpay_payment_id: razorpayPaymentId,
+      payment_provider: 'razorpay',
+      payment_method: paymentMethod
+    });
+  } catch (histErr) {
+    if (histErr.code === 11000) {
+      if (!cafe.razorpay_subscription_id && razorpaySubscriptionId && !cafe.upcoming_subscription?.plan_name) {
+        cafe.razorpay_subscription_id = razorpaySubscriptionId;
+        await cafe.save({ validateBeforeSave: false });
+      }
+      return { duplicate: true, queued: false, endDate };
+    }
+    throw histErr;
+  }
+
+  // Cancel any superseded Razorpay subscription to prevent double auto-billing
+  const subIdsToCancel = [
+    cafe.razorpay_subscription_id,
+    cafe.upcoming_subscription?.razorpay_subscription_id
+  ].filter(id => id && id !== razorpaySubscriptionId);
+
+  if (subIdsToCancel.length > 0 && !isPlaceholderConfig(process.env.RAZORPAY_KEY_ID) && !isPlaceholderConfig(process.env.RAZORPAY_KEY_SECRET)) {
+    const razorpay = getPlatformRazorpay();
+    for (const oldSubId of [...new Set(subIdsToCancel)]) {
+      try {
+        await razorpay.subscriptions.cancel(oldSubId, { cancel_at_cycle_end: shouldQueueNext ? 1 : 0 });
+      } catch (cancelErr) {
+        console.warn(`Could not cancel superseded Razorpay subscription ${oldSubId}:`, extractRazorpayError(cancelErr));
+      }
+    }
+  }
+
+  if (shouldQueueNext) {
+    // Keep current paid plan running until currentEnd; activate queued plan immediately upon expiry
+    cafe.upcoming_subscription = {
+      plan_name: planName,
+      billing_cycle: billingCycle,
+      duration_days: daysToAdd,
+      price,
+      razorpay_subscription_id: razorpaySubscriptionId,
+      razorpay_payment_id: razorpayPaymentId,
+      razorpay_plan_id: razorpayPlanId,
+      queued_at: now
+    };
+    await cafe.save({ validateBeforeSave: false });
+  } else {
     cafe.subscription_status = 'active';
     cafe.is_active = true;
     cafe.subscription = {
       plan_name: planName,
+      billing_cycle: billingCycle,
       start_date: now,
       end_date: endDate,
       status: 'active'
     };
-    cafe.razorpay_subscription_id = razorpay_subscription_id;
+    cafe.razorpay_subscription_id = razorpaySubscriptionId || cafe.razorpay_subscription_id;
     cafe.upcoming_subscription = undefined;
     await cafe.save({ validateBeforeSave: false });
 
-    // Upsert Subscription record
     await Subscription.findOneAndUpdate(
       { cafe_id: cafe._id },
       {
@@ -318,41 +476,35 @@ const verifySubscriptionPayment = async (req, res, next) => {
         start_date: now,
         end_date: endDate,
         status: 'active',
-        razorpay_subscription_id,
-        razorpay_payment_id,
-        razorpay_plan_id: rzpSub.plan_id || '',
+        razorpay_subscription_id: razorpaySubscriptionId,
+        razorpay_payment_id: razorpayPaymentId,
+        razorpay_plan_id: razorpayPlanId,
         billing_cycle: billingCycle,
         next_billing_date: endDate
       },
       { upsert: true, new: true }
     );
-
-    // Real-time notifications
-    const io = req.app.get('io');
-    if (io) {
-      io.to(`cafe-${cafe._id}`).emit('subscription-activated', {
-        plan_name: planName,
-        amount: price,
-        payment_method: verifiedPaymentMethod
-      });
-      io.to('admin-room').emit('new-subscription-revenue', {
-        cafe_name: cafe.name,
-        plan_name: planName,
-        amount: price,
-        date: new Date(),
-        payment_method: verifiedPaymentMethod
-      });
-    }
-
-    res.json({
-      success: true,
-      message: 'Subscription activated successfully via Razorpay',
-      data: { plan_name: planName, end_date: endDate }
-    });
-  } catch (error) {
-    console.error('Verify subscription error:', error);
-    next(error);
   }
+
+  if (io) {
+    io.to(`cafe-${cafe._id}`).emit('subscription-activated', {
+      plan_name: planName,
+      billing_cycle: billingCycle,
+      amount: price,
+      payment_method: paymentMethod,
+      queued: shouldQueueNext,
+      starts_at: startDate
+    });
+    io.to('admin-room').emit('new-subscription-revenue', {
+      cafe_name: cafe.name,
+      plan_name: planName,
+      amount: price,
+      date: now,
+      payment_method: paymentMethod
+    });
+  }
+
+  return { duplicate: false, queued: shouldQueueNext, endDate, price };
 };
 
 /**
@@ -367,10 +519,23 @@ const cancelSubscription = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'No active Razorpay subscription found' });
     }
 
-    const razorpay = getPlatformRazorpay();
-    await razorpay.subscriptions.cancel(cafe.razorpay_subscription_id, { cancel_at_cycle_end: 1 });
+    if (!isPlaceholderConfig(process.env.RAZORPAY_KEY_ID) && !isPlaceholderConfig(process.env.RAZORPAY_KEY_SECRET)) {
+      const razorpay = getPlatformRazorpay();
+      try {
+        await razorpay.subscriptions.cancel(cafe.razorpay_subscription_id, { cancel_at_cycle_end: 1 });
+      } catch (rzpErr) {
+        const desc = extractRazorpayError(rzpErr);
+        // If already cancelled or completed on Razorpay, still clear local autopay flag cleanly
+        if (!/cancel|completed|expired/i.test(desc)) {
+          return res.status(rzpErr?.statusCode === 400 ? 400 : 502).json({
+            success: false,
+            message: `Could not cancel Razorpay auto-renewal: ${desc}`
+          });
+        }
+      }
+    }
 
-    // Clear razorpay_subscription_id so subscriptionCron expires the café cleanly at end_date
+    // Clear razorpay_subscription_id so lifecycle expires the café cleanly at end_date
     cafe.razorpay_subscription_id = '';
     await cafe.save({ validateBeforeSave: false });
 
@@ -381,7 +546,7 @@ const cancelSubscription = async (req, res, next) => {
 
     res.json({
       success: true,
-      message: 'Subscription will be cancelled at the end of the current billing cycle'
+      message: 'Auto-renewal cancelled. Your current plan stays active until the end of the billing cycle.'
     });
   } catch (error) {
     console.error('Cancel subscription error:', error);
@@ -390,34 +555,106 @@ const cancelSubscription = async (req, res, next) => {
 };
 
 /**
- * @desc    Get subscription invoices from Razorpay
+ * @desc    Get durable subscription invoices (SubscriptionHistory merged with live Razorpay receipts)
  * @route   GET /api/owner/razorpay/invoices
  * @access  Private (Owner)
  */
 const getSubscriptionInvoices = async (req, res, next) => {
   try {
-    const cafe = await Cafe.findById(req.user._id);
-    if (!cafe || !cafe.razorpay_subscription_id) {
-      return res.json({ success: true, data: [] });
+    const cafe = await Cafe.findById(req.user._id).lean();
+    if (!cafe) {
+      return res.status(404).json({ success: false, message: 'Café not found' });
     }
 
-    const razorpay = getPlatformRazorpay();
-    const invoices = await razorpay.invoices.all({
-      subscription_id: cafe.razorpay_subscription_id,
-      count: 12
+    const [historyRows, settings] = await Promise.all([
+      SubscriptionHistory.find({ cafe_id: cafe._id }).sort({ created_at: -1 }).lean(),
+      Settings.getSettings()
+    ]);
+
+    // Optionally enrich with live Razorpay invoice URLs if configured
+    const rzpInvoicesByPayment = new Map();
+    const rzpExtraInvoices = [];
+    if (cafe.razorpay_subscription_id && !isPlaceholderConfig(process.env.RAZORPAY_KEY_ID) && !isPlaceholderConfig(process.env.RAZORPAY_KEY_SECRET)) {
+      try {
+        const razorpay = getPlatformRazorpay();
+        const invoicesRes = await razorpay.invoices.all({
+          subscription_id: cafe.razorpay_subscription_id,
+          count: 25
+        });
+        for (const inv of (invoicesRes?.items || [])) {
+          if (inv.payment_id) {
+            rzpInvoicesByPayment.set(inv.payment_id, inv);
+          } else {
+            rzpExtraInvoices.push(inv);
+          }
+        }
+      } catch (rzpErr) {
+        console.warn('Razorpay live invoice fetch skipped:', extractRazorpayError(rzpErr));
+      }
+    }
+
+    const platformInfo = {
+      platform_name: settings?.platform_name || 'WhatTheMenu SaaS',
+      contact_email: settings?.contact_email || 'support@whatthemenu.com',
+      support_phone: settings?.support_phone || '',
+      tax_rate: Number(settings?.tax_rate ?? 18),
+      currency: settings?.currency || 'INR'
+    };
+
+    const merged = historyRows.map((row) => {
+      const rzpInv = row.razorpay_payment_id ? rzpInvoicesByPayment.get(row.razorpay_payment_id) : null;
+      const startMs = row.start_date ? new Date(row.start_date).getTime() : 0;
+      const endMs = row.end_date ? new Date(row.end_date).getTime() : 0;
+      const durationDays = startMs && endMs ? Math.round((endMs - startMs) / (1000 * 60 * 60 * 24)) : 30;
+      const billingCycle = durationDays >= 300 ? 'yearly' : 'monthly';
+      const invId = rzpInv?.id || row.razorpay_invoice_id || '';
+
+      return {
+        id: String(row._id),
+        invoice_number: invId || `WTM-INV-${String(row._id).slice(-8).toUpperCase()}`,
+        plan_name: row.plan_name,
+        billing_cycle: billingCycle,
+        amount: Number(row.price ?? 0),
+        tax_rate: platformInfo.tax_rate,
+        currency: platformInfo.currency,
+        status: row.status === 'cancelled' ? 'cancelled' : 'paid',
+        issued_at: row.created_at || row.start_date,
+        start_date: row.start_date,
+        end_date: row.end_date,
+        razorpay_payment_id: row.razorpay_payment_id || rzpInv?.payment_id || '',
+        razorpay_invoice_id: invId,
+        short_url: rzpInv?.short_url || '',
+        payment_provider: row.payment_provider || 'razorpay',
+        payment_method: row.payment_method || 'razorpay',
+        platform: platformInfo
+      };
     });
+
+    for (const inv of rzpExtraInvoices) {
+      merged.push({
+        id: inv.id,
+        invoice_number: inv.id,
+        plan_name: cafe.subscription?.plan_name || 'pro_plus',
+        billing_cycle: cafe.subscription?.billing_cycle || 'monthly',
+        amount: (inv.amount || 0) / 100,
+        tax_rate: platformInfo.tax_rate,
+        currency: platformInfo.currency,
+        status: inv.status || 'paid',
+        issued_at: inv.paid_at ? new Date(inv.paid_at * 1000) : (inv.date ? new Date(inv.date * 1000) : new Date()),
+        start_date: inv.billing_start ? new Date(inv.billing_start * 1000) : null,
+        end_date: inv.billing_end ? new Date(inv.billing_end * 1000) : null,
+        razorpay_payment_id: inv.payment_id || '',
+        razorpay_invoice_id: inv.id,
+        short_url: inv.short_url || '',
+        payment_provider: 'razorpay',
+        payment_method: 'razorpay',
+        platform: platformInfo
+      });
+    }
 
     res.json({
       success: true,
-      data: (invoices.items || []).map(inv => ({
-        id: inv.id,
-        amount: (inv.amount || 0) / 100,
-        status: inv.status,
-        date: inv.date,
-        paid_at: inv.paid_at,
-        billing_start: inv.billing_start,
-        billing_end: inv.billing_end
-      }))
+      data: merged
     });
   } catch (error) {
     console.error('Get invoices error:', error);
@@ -502,85 +739,19 @@ const handleSubscriptionWebhook = async (req, res) => {
         const cafe = await Cafe.findById(cafeId);
         if (!cafe) break;
 
-        const settings = await Settings.getSettings();
         const billingCycle = subscriptionEntity.notes?.billing_cycle === 'yearly' ? 'yearly' : 'monthly';
-        const price = resolveSubscriptionPrice(settings, planName, billingCycle);
         const verifiedMethod = paymentEntity.method || 'razorpay';
 
-        const now = new Date();
-        const currentEnd = cafe.subscription?.end_date ? new Date(cafe.subscription.end_date) : null;
-        const baseDate = (currentEnd && currentEnd > now && cafe.subscription?.plan_name === planName)
-          ? new Date(currentEnd)
-          : new Date(now);
-        const daysToAdd = billingCycle === 'yearly' ? 365 : 30;
-        baseDate.setDate(baseDate.getDate() + daysToAdd);
-        const endDate = baseDate;
-
-        // Atomically claim razorpay_payment_id in SubscriptionHistory to prevent replay or activated+charged double extension
-        let isNewPayment = false;
-        try {
-          await SubscriptionHistory.create({
-            cafe_id: cafe._id,
-            plan_name: planName,
-            price,
-            start_date: now,
-            end_date: endDate,
-            status: 'active',
-            razorpay_payment_id: paymentEntity.id,
-            payment_provider: 'razorpay',
-            payment_method: verifiedMethod
-          });
-          isNewPayment = true;
-        } catch (histErr) {
-          if (histErr.code !== 11000) throw histErr;
-        }
-
-        if (!isNewPayment) {
-          // Payment already processed (e.g., via verifySubscriptionPayment or paired webhook); sync subscription ID without extending end_date
-          if (!cafe.razorpay_subscription_id && subscriptionEntity.id) {
-            cafe.razorpay_subscription_id = subscriptionEntity.id;
-            await cafe.save({ validateBeforeSave: false });
-          }
-          break;
-        }
-
-        cafe.subscription_status = 'active';
-        cafe.is_active = true;
-        cafe.subscription = {
-          plan_name: planName,
-          start_date: now,
-          end_date: endDate,
-          status: 'active'
-        };
-        cafe.razorpay_subscription_id = subscriptionEntity.id || cafe.razorpay_subscription_id;
-        cafe.upcoming_subscription = undefined;
-        await cafe.save({ validateBeforeSave: false });
-
-        await Subscription.findOneAndUpdate(
-          { cafe_id: cafe._id },
-          {
-            plan_name: planName,
-            price,
-            start_date: now,
-            end_date: endDate,
-            status: 'active',
-            razorpay_subscription_id: subscriptionEntity.id,
-            razorpay_payment_id: paymentEntity.id,
-            razorpay_plan_id: subscriptionEntity.plan_id || '',
-            billing_cycle: billingCycle,
-            next_billing_date: endDate
-          },
-          { upsert: true, new: true }
-        );
-
-        if (io) {
-          io.to(`cafe-${cafe._id}`).emit('subscription-activated', {
-            plan_name: planName, amount: price, payment_method: verifiedMethod
-          });
-          io.to('admin-room').emit('new-subscription-revenue', {
-            cafe_name: cafe.name, plan_name: planName, amount: price, date: now
-          });
-        }
+        await settleSubscriptionPayment({
+          cafe,
+          planName,
+          billingCycle,
+          razorpaySubscriptionId: subscriptionEntity.id,
+          razorpayPaymentId: paymentEntity.id,
+          razorpayPlanId: subscriptionEntity.plan_id || '',
+          paymentMethod: verifiedMethod,
+          io
+        });
         break;
       }
 
@@ -589,6 +760,19 @@ const handleSubscriptionWebhook = async (req, res) => {
         if (!cafeId) break;
         const cafe = await Cafe.findById(cafeId);
         if (!cafe) break;
+
+        // Ignore halted/cancelled webhook from a superseded subscription when a newer one is active or queued
+        if (
+          cafe.razorpay_subscription_id &&
+          subscriptionEntity.id &&
+          cafe.razorpay_subscription_id !== subscriptionEntity.id
+        ) {
+          if (cafe.upcoming_subscription?.razorpay_subscription_id === subscriptionEntity.id) {
+            cafe.upcoming_subscription.razorpay_subscription_id = '';
+            await cafe.save({ validateBeforeSave: false });
+          }
+          break;
+        }
 
         if (eventType === 'subscription.halted') {
           cafe.subscription_status = 'suspended';

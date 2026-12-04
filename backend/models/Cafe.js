@@ -128,13 +128,20 @@ const cafeSchema = new mongoose.Schema({
   },
   subscription: {
     plan_name: { type: String, enum: ['starter', 'pro', 'pro_plus'], default: 'starter' },
+    billing_cycle: { type: String, enum: ['monthly', 'yearly'], default: 'monthly' },
     start_date: { type: Date, default: Date.now },
     end_date: { type: Date },
     status: { type: String, enum: ['active', 'expired', 'suspended'], default: 'active' }
   },
   upcoming_subscription: {
     plan_name: { type: String, enum: ['pro', 'pro_plus'] },
-    duration_days: { type: Number, default: 30 }
+    billing_cycle: { type: String, enum: ['monthly', 'yearly'], default: 'monthly' },
+    duration_days: { type: Number, default: 30 },
+    price: { type: Number, default: 0 },
+    razorpay_subscription_id: { type: String, default: '' },
+    razorpay_payment_id: { type: String, default: '' },
+    razorpay_plan_id: { type: String, default: '' },
+    queued_at: { type: Date }
   },
   role: {
     type: String,

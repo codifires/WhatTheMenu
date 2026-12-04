@@ -255,6 +255,12 @@ const OwnerLayout = ({ children }) => {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
+  const isExpiredByDate = Boolean(
+    user?.subscription?.end_date && new Date(user.subscription.end_date) <= new Date()
+  )
+  const hasQueuedNextPlan = Boolean(user?.upcoming_subscription?.plan_name)
+  const isPlanExpired = (user?.subscription_status === 'expired' || isExpiredByDate) && !hasQueuedNextPlan
+
   const daysRemaining = (() => {
     if (!user?.subscription?.end_date) return null
     const endDate = new Date(user.subscription.end_date)
@@ -427,7 +433,7 @@ const OwnerLayout = ({ children }) => {
 
           {/* Center: Subscription Warning Pill (Desktop Topbar) */}
           <div id="topbar-alert-portal" className="owner-topbar-alerts" style={{ flex: '0 1 auto', display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
-            {user?.subscription_status === 'expired' && (
+            {isPlanExpired && (
               <div style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -444,11 +450,11 @@ const OwnerLayout = ({ children }) => {
                 <AlertTriangle size={15} />
                 <span>Plan expired! QR menu disabled.</span>
                 <Link to="/owner/subscription" style={{ color: 'var(--text-primary)', textDecoration: 'underline', fontWeight: 700 }}>
-                  Renew
+                  Get Subscription
                 </Link>
               </div>
             )}
-            {daysRemaining !== null && daysRemaining >= 0 && daysRemaining <= 3 && user?.subscription_status !== 'expired' && (
+            {!isPlanExpired && daysRemaining !== null && daysRemaining >= 0 && daysRemaining <= 3 && (
               <div style={{
                 display: 'flex',
                 alignItems: 'center',

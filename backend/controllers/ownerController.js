@@ -76,7 +76,7 @@ const getDashboard = async (req, res, next) => {
         { $match: { cafe_id: cafeId } },
         { $group: { _id: null, avg: { $avg: '$rating' }, count: { $sum: 1 } } }
       ]),
-      Subscription.findOne({ cafe_id: cafeId, status: 'active' }).lean(),
+      Subscription.findOne({ cafe_id: cafeId, status: { $in: ['active', 'cancelled'] } }).sort({ created_at: -1 }).lean(),
       Order.aggregate([
         { $match: { cafe_id: cafeId, order_status: 'completed' } },
         { $unwind: "$items" },
@@ -86,14 +86,15 @@ const getDashboard = async (req, res, next) => {
       ])
     ]);
     let subscriptionData = null;
-    if (activeSub) {
+    const effectiveSub = activeSub || req.user.subscription;
+    if (effectiveSub?.end_date) {
       const now = new Date();
-      const end = new Date(activeSub.end_date);
+      const end = new Date(effectiveSub.end_date);
       const diffTime = end - now;
       const daysLeft = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
       subscriptionData = {
-        plan_name: activeSub.plan_name,
-        end_date: activeSub.end_date,
+        plan_name: effectiveSub.plan_name,
+        end_date: effectiveSub.end_date,
         daysLeft: daysLeft > 0 ? daysLeft : 0
       };
     }

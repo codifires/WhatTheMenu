@@ -7,6 +7,7 @@ const Order = require('../models/Order');
 const OrderRevenue = require('../models/OrderRevenue');
 const sendEmail = require('../utils/sendEmail');
 const { subscriptionExpiryTemplate } = require('../utils/emailTemplates');
+const { resolveCafeSubscriptionLifecycle } = require('../utils/subscriptionLifecycle');
 
 const startSubscriptionCron = () => {
   // Run every day at 10:00 AM
@@ -77,60 +78,13 @@ const startSubscriptionCron = () => {
         ]
       });
 
-      let settings = null;
-      if (expiredCafes.length > 0) {
-        settings = await Settings.findOne();
-      }
-
       for (const cafe of expiredCafes) {
         if (cafe.upcoming_subscription && cafe.upcoming_subscription.plan_name) {
           console.log(`Rolling over upcoming plan for Cafe: ${cafe._id}`);
-          const newEndDate = new Date();
-          newEndDate.setDate(newEndDate.getDate() + (cafe.upcoming_subscription.duration_days || 30));
-          
-          cafe.subscription = {
-            plan_name: cafe.upcoming_subscription.plan_name,
-            start_date: new Date(),
-            end_date: newEndDate,
-            status: 'active'
-          };
-          cafe.upcoming_subscription = undefined;
-          await cafe.save();
-          
-          // Sync to Subscription collection for Admin Dashboard
-          const planPrice = cafe.subscription.plan_name === 'pro_plus' 
-            ? (settings?.pro_plus_price || 499) 
-            : (cafe.subscription.plan_name === 'pro' 
-              ? (settings?.pro_price || 299) 
-              : (settings?.starter_price || 199));
-
-          await Subscription.findOneAndUpdate(
-            { cafe_id: cafe._id },
-            {
-              plan_name: cafe.subscription.plan_name,
-              price: planPrice,
-              start_date: new Date(),
-              end_date: newEndDate,
-              status: 'active'
-            },
-            { upsert: true, new: true }
-          );
-
-          // Create permanent history record
-          await SubscriptionHistory.create({
-            cafe_id: cafe._id,
-            plan_name: cafe.subscription.plan_name,
-            price: planPrice,
-            start_date: new Date(),
-            end_date: newEndDate,
-            status: 'active'
-          });
         } else {
           console.log(`Expiring plan for Cafe: ${cafe._id}`);
-          cafe.subscription.status = 'expired';
-          cafe.subscription_status = 'expired';
-          await cafe.save();
         }
+        await resolveCafeSubscriptionLifecycle(cafe);
       }
 
     } catch (error) {

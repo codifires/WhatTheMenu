@@ -451,11 +451,124 @@ const suspendCafe = async (req, res, next) => {
   }
 };
 
-// @desc    Activate café
+// @desc    Activate café (un-suspend mid-cycle, or admin-authorize extension for expired café)
 // @route   PUT /api/admin/cafes/:id/activate
 const activateCafe = async (req, res, next) => {
   try {
-    const cafe = await Cafe.findByIdAndUpdate(
+    const existingCafe = await Cafe.findById(req.params.id);
+    if (!existingCafe) {
+      return res.status(404).json({ success: false, message: 'Café not found' });
+    }
+
+    const { plan_name, duration_days, end_date, amount, note } = req.body || {};
+    const now = new Date();
+    const existingEnd = existingCafe.subscription?.end_date ? new Date(existingCafe.subscription.end_date) : null;
+    const isExpiredOrMissing = !existingEnd || existingEnd <= now;
+    const hasExplicitExtension = Boolean(duration_days || end_date);
+
+    if (isExpiredOrMissing && !hasExplicitExtension) {
+      return res.status(400).json({
+        success: false,
+        message: 'This café subscription has expired. To activate without online payment, authorize a duration (e.g. 30 days) or future expiry date.'
+      });
+    }
+
+    let cafe;
+    if (hasExplicitExtension) {
+      let newEndDate;
+      if (end_date) {
+        newEndDate = new Date(end_date);
+      } else {
+        const days = Math.min(Math.max(1, parseInt(duration_days, 10) || 30), 3650);
+        const base = existingEnd && existingEnd > now ? new Date(existingEnd) : new Date(now);
+        base.setDate(base.getDate() + days);
+        newEndDate = base;
+      }
+
+      if (Number.isNaN(newEndDate.getTime()) || newEndDate <= now) {
+        return res.status(400).json({
+          success: false,
+          message: 'Authorized expiry date must be in the future'
+        });
+      }
+
+      const targetPlan = ['starter', 'pro', 'pro_plus'].includes(plan_name)
+        ? plan_name
+        : (existingCafe.subscription?.plan_name || 'starter');
+      const totalDays = Math.ceil((newEndDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+      const billingCycle = totalDays >= 300 ? 'yearly' : 'monthly';
+      const authorizedPrice = Math.max(0, Number(amount) || 0);
+
+      existingCafe.subscription_status = 'active';
+      existingCafe.is_active = true;
+      existingCafe.subscription = {
+        plan_name: targetPlan,
+        billing_cycle: billingCycle,
+        start_date: now,
+        end_date: newEndDate,
+        status: 'active'
+      };
+      existingCafe.upcoming_subscription = undefined;
+      await existingCafe.save({ validateBeforeSave: false });
+      cafe = await Cafe.findById(existingCafe._id)
+        .select('-password -razorpay_key_secret -razorpay_webhook_secret -active_sessions');
+
+      await Subscription.findOneAndUpdate(
+        { cafe_id: cafe._id },
+        {
+          plan_name: targetPlan,
+          price: authorizedPrice,
+          start_date: now,
+          end_date: newEndDate,
+          status: 'active',
+          billing_cycle: billingCycle,
+          next_billing_date: newEndDate
+        },
+        { upsert: true, new: true }
+      );
+
+      await SubscriptionHistory.create({
+        cafe_id: cafe._id,
+        plan_name: targetPlan,
+        price: authorizedPrice,
+        start_date: now,
+        end_date: newEndDate,
+        status: 'active',
+        payment_provider: 'admin_authorized',
+        payment_method: 'admin_override'
+      });
+
+      const io = req.app.get('io');
+      if (io) {
+        io.to(`cafe-${cafe._id}`).emit('subscription-activated', {
+          plan_name: targetPlan,
+          billing_cycle: billingCycle,
+          amount: authorizedPrice,
+          payment_method: 'admin_authorized'
+        });
+      }
+
+      logger.security('SECURITY_PRIVILEGED_ACTION', {
+        action: 'ADMIN_AUTHORIZED_SUBSCRIPTION',
+        target_cafe_id: cafe._id,
+        plan_name: targetPlan,
+        end_date: newEndDate,
+        amount: authorizedPrice,
+        note: typeof note === 'string' ? note.slice(0, 200) : '',
+        admin_id: req.user?._id,
+        ip: req.ip,
+        request_id: req.id
+      });
+
+      return res.json({
+        success: true,
+        data: cafe,
+        message: `Café activated under ${targetPlan.toUpperCase()} until ${newEndDate.toLocaleDateString()} (Admin Authorized)`
+      });
+    }
+
+    // Standard un-suspend when existing end_date is still in the future
+    cafe = await Cafe.findByIdAndUpdate(
       req.params.id,
       {
         subscription_status: 'active',
@@ -464,10 +577,6 @@ const activateCafe = async (req, res, next) => {
       },
       { new: true }
     ).select('-password -razorpay_key_secret -razorpay_webhook_secret -active_sessions');
-
-    if (!cafe) {
-      return res.status(404).json({ success: false, message: 'Café not found' });
-    }
 
     await Subscription.updateMany(
       { cafe_id: cafe._id, status: { $in: ['suspended', 'expired'] } },

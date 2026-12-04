@@ -75,7 +75,7 @@ export const adminAPI = {
   }),
   deleteCafe: (id) => api.delete(`/admin/cafes/${id}`),
   suspendCafe: (id) => api.put(`/admin/cafes/${id}/suspend`),
-  activateCafe: (id) => api.put(`/admin/cafes/${id}/activate`),
+  activateCafe: (id, data = {}) => api.put(`/admin/cafes/${id}/activate`, data),
   getSubscriptions: () => api.get('/admin/subscriptions'),
   getSubscriptionHistory: (cafeId) => api.get(`/admin/subscriptions/${cafeId}/history`),
   updateSubscription: (id, data) => api.put(`/admin/subscriptions/${id}`, data),

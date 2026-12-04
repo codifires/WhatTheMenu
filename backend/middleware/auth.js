@@ -120,19 +120,30 @@ const blockDemoMutation = (req, res, next) => {
   next();
 };
 
-// Enforce active & unexpired subscription for owner operations
-const requireActiveSubscription = (req, res, next) => {
-  if (!req.user || req.user.role !== 'owner') return next();
-  const isExpired = req.user.subscription?.end_date && new Date(req.user.subscription.end_date) <= new Date();
-  if (req.user.subscription_status !== 'active' || isExpired) {
-    return res.status(403).json({
-      success: false,
-      message: 'Your subscription has expired or is suspended. Please renew your plan to continue.',
-      code: 'SUBSCRIPTION_REQUIRED',
-      request_id: req.id
-    });
+const { resolveCafeSubscriptionLifecycle, isCafeSubscriptionActive } = require('../utils/subscriptionLifecycle');
+
+// Enforce active & unexpired subscription for owner operations (auto-promotes queued upcoming plans)
+const requireActiveSubscription = async (req, res, next) => {
+  try {
+    if (!req.user || req.user.role !== 'owner') return next();
+    const resolved = await resolveCafeSubscriptionLifecycle(req.user, req.app?.get?.('io'));
+    if (resolved && typeof resolved === 'object') {
+      req.user.subscription_status = resolved.subscription_status;
+      req.user.subscription = resolved.subscription;
+      req.user.upcoming_subscription = resolved.upcoming_subscription;
+    }
+    if (!isCafeSubscriptionActive(req.user)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Your subscription has expired or is suspended. Please renew your plan to continue.',
+        code: 'SUBSCRIPTION_REQUIRED',
+        request_id: req.id
+      });
+    }
+    next();
+  } catch (err) {
+    next(err);
   }
-  next();
 };
 
 module.exports = { protect, authorize, blockDemoMutation, requireActiveSubscription };

@@ -7,23 +7,19 @@ const Feedback = require('../models/Feedback');
 const DailyTokenCounter = require('../models/DailyTokenCounter');
 const mongoose = require('mongoose');
 const crypto = require('crypto');
+const { resolveCafeSubscriptionLifecycle, isCafeSubscriptionActive } = require('../utils/subscriptionLifecycle');
 
 // In-memory staff alert throttle store (orderNumber -> timestamp)
 const staffAlertTimestamps = new Map();
 
-const isCafeAcceptingCustomers = (cafe) => {
-  if (!cafe || cafe.is_active === false || cafe.subscription_status !== 'active') {
-    return false;
-  }
-  if (cafe.subscription?.end_date && new Date(cafe.subscription.end_date) <= new Date()) {
-    return false;
-  }
-  return true;
-};
+const isCafeAcceptingCustomers = (cafe) => isCafeSubscriptionActive(cafe);
 
 const resolveCafeIdHelper = async (identifier) => {
   const query = mongoose.isValidObjectId(identifier) ? { _id: identifier } : { slug: identifier };
-  const cafe = await Cafe.findOne(query).select('_id is_active subscription_status subscription').lean();
+  let cafe = await Cafe.findOne(query).select('_id is_active subscription_status subscription upcoming_subscription razorpay_subscription_id').lean();
+  if (cafe) {
+    cafe = await resolveCafeSubscriptionLifecycle(cafe);
+  }
   return cafe;
 };
 
@@ -35,13 +31,15 @@ const getCafeMenu = async (req, res, next) => {
     const query = mongoose.isValidObjectId(identifier) 
       ? { _id: identifier } 
       : { slug: identifier };
-    const cafe = await Cafe.findOne(query)
-      .select('name logo address phone tax_percentage billing_settings subscription_status subscription is_active razorpay_key_id theme_settings upi_id tagline opening_hours is_open banner_image')
+    let cafe = await Cafe.findOne(query)
+      .select('name logo address phone tax_percentage billing_settings subscription_status subscription upcoming_subscription razorpay_subscription_id is_active razorpay_key_id theme_settings upi_id tagline opening_hours is_open banner_image')
       .lean();
 
     if (!cafe) {
       return res.status(404).json({ success: false, message: 'Café not found' });
     }
+
+    cafe = await resolveCafeSubscriptionLifecycle(cafe, req.app?.get?.('io'));
 
     if (!isCafeAcceptingCustomers(cafe)) {
       return res.status(403).json({
